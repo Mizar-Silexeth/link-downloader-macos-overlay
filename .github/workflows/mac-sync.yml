@@ -45,6 +45,8 @@ jobs:
         run: python mac/tests/test_credentials.py
       - name: 浏览器 cookie 解密单测（禁 subprocess、假 keychain）
         run: python mac/tests/test_cookies_mac.py
+      - name: patch_ssl_ca 回归（mac 分支跳过，仅验早退与不覆盖用户值）
+        run: python mac/tests/test_overlay.py
 
   verify:
     name: 探针 + 测试（不依赖上游是否发版）
@@ -80,6 +82,8 @@ jobs:
 
       - name: 浏览器 cookie 解密单测（构造向量，不碰真实浏览器数据）
         run: python mac/tests/test_cookies_mac.py
+      - name: patch_ssl_ca 回归（真 mac 上验证书指向与不覆盖用户值）
+        run: python mac/tests/test_overlay.py
 
   bump:
     name: 发现上游新版本 → 同步 → 出包 → 开 PR
