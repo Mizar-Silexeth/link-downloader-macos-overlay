@@ -1,0 +1,67 @@
+# Python dependencies and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local secrets and session data
+.env
+.env.*
+!.env.example
+.claude/
+/cookies/
+/签名密钥/
+*.jks
+*.keystore
+*.pem
+*.key
+*.p12
+*.pfx
+keystore.properties
+local.properties
+/config.json
+/avatar/
+/打包前的旧数据/
+/build_keep/
+*.db
+*.db-shm
+*.db-wal
+
+# Downloads, binaries, logs and generated build output
+/Download/
+/logs/
+*.log
+/dist/
+/build/
+/build_single_instance/
+/ffmpeg/
+*.apk
+*.aab
+*.zip
+*.exe
+*.dll
+*.bak
+.gradle/
+/android/.kotlin/
+/android/build/
+/android/app/build/
+/test.txt
+/test_*.txt
+# 测试头像（第三方图片）、平台 logo 的原始网页和图标：只在本地用，不提交
+/图标设计/软件头像/
+/图标设计/平台logo/原始文件/
+
+# Superseded artwork and local verification records
+/图标设计/旧图标/
+/图标设计/二次元头像/修改前备份/
+/图标设计/source-baseline.json
+/图标设计/二次元头像/*校验.json
+.DS_Store
+Thumbs.db
+
+# Telegram 的 API 凭据（编译时嵌进引擎，见 pan/internal/provider/telegram/builtin/README.md）
+pan/internal/provider/telegram/builtin/api.txt
+
+# 开发交接记录（本地用，含测试账号/链接说明）
+/开发交接/
