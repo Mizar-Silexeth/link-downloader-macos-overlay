@@ -86,6 +86,28 @@ def subprocess_run(cmd, timeout: int = 20):
         return None
 
 
+# ---------------------------------------------------------------- 2.5 TLS 根证书
+def patch_ssl_ca() -> str:
+    """macOS 上 python.org 版解释器**不读系统根证书**（要用户手工跑 Install Certificates.command）。
+
+    不补这一条的样子是：解析全通（yt-dlp 自己带 certifi），一下载到 `fastdl` 就
+    `SSL: CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`，
+    而且报在标准库里，看着像站点或网络问题。真机实测就是这么撞上的（docs/REALWORLD-TEST.md 第 2 节）。
+    这里在装适配层时把 certifi 的证书包指给解释器；用户自己配过就不覆盖。
+    """
+    if not IS_MAC or os.environ.get('SSL_CERT_FILE'):
+        _applied['ssl_ca'] = os.environ.get('SSL_CERT_FILE') or '已存在，未覆盖'
+        return _applied['ssl_ca']
+    try:
+        import certifi
+        os.environ['SSL_CERT_FILE'] = certifi.where()
+        os.environ.setdefault('REQUESTS_CA_BUNDLE', certifi.where())
+        _applied['ssl_ca'] = certifi.where()
+    except Exception as exc:                              # noqa: BLE001 没装 certifi 就让它走默认，但要说出来
+        _applied['ssl_ca'] = f'certifi 不可用（{type(exc).__name__}），下载可能因缺根证书失败'
+    return _applied['ssl_ca']
+
+
 # ---------------------------------------------------------------- 3. ffmpeg
 def ffmpeg_candidates() -> list[str]:
     """按优先级列出 ffmpeg 可执行文件位置。上游 config.py:367 只认随包目录，这里放宽。"""
@@ -297,6 +319,7 @@ def install(*, backend=None, verbose: bool = True):
 
     prepare_data_dir()
     install_startfile_shim()
+    patch_ssl_ca()                                        # 必须早于任何 ssl/网络调用
 
     if VENDOR not in sys.path:
         sys.path.insert(0, VENDOR)
