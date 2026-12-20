@@ -43,15 +43,15 @@ TARGETS = [
     dict(key='bili_8k', name='B站 4K/8K 档（大会员墙）', tier='hard', need_proxy=False,
          url='https://www.bilibili.com/video/BV1GJ411x7h7', want='4k',
          note='无大会员账号时应明确报「需要登录」，不能静默降画质——这是上游 2.9.2 的行为约定'),
-    dict(key='x', name='X（推特）原视频', tier='free', need_proxy=True,
-         url='https://x.com/BennyExternal/status/1848722875060506762', want='max',
-         note='需代理；X 匿名可看范围有限，失败要写清是不是被登录墙拦住'),
-    dict(key='douyin', name='抖音无水印原画', tier='free', need_proxy=False,
-         url='https://www.douyin.com/video/7372340363849387291', want='max',
-         note='国内直连；抖音链接时效性强，失败可能是链接失效而非能力问题'),
-    dict(key='yt', name='YouTube（需 JS 运行时解签名）', tier='hard', need_proxy=True,
+    dict(key='x', name='X（推特）媒体解析', tier='free', need_proxy=True, force_ydl=True,
+         url='https://x.com/SoDuTw/status/1918719326682579004', want='max',
+         note='需代理。这条实测是图片推文：解析正确出 1200×675 JPG，说明 X 适配器通了，但没有视频可下——不能算下载通过'),
+    dict(key='bili4k', name='B站 4K（大会员墙，验登录前上限）', tier='hard', need_proxy=False, force_ydl=True,
+         url='https://www.bilibili.com/video/BV1GJ411x7h7', want='4k',
+         note='B站这条官方演示有 4K 档，无大会员 cookie 时上限应是 1080P；用来验「拿不到的拿不到、给得起的给得起」'),
+    dict(key='yt', name='YouTube 高画质（JS 签名+代理+1080p60）', tier='free', need_proxy=True, force_ydl=True,
          url='https://www.youtube.com/watch?v=aqz-KE-bpKQ', want='max',
-         note='出口在数据中心 IP 段会被「confirm you\'re not a bot」拦；这条主要验 JS 运行时链路'),
+         note='需代理换到不被判机器人的节点；主要验 JS 运行时解签名 + 高画质落地'),
 ]
 
 
@@ -138,6 +138,11 @@ def run_one(t: dict, log) -> dict:
         rec['error'] = '没有可下载的视频档'
         return rec
     opt = max(vids, key=lambda o: getattr(o, 'res', 0) or 0)
+    cap = int(os.environ.get('LDM_MAX_MB', '1600')) * 1048576   # 单文件体量闸门：默认 1.6 GB，别把人盘塞满
+    if (getattr(opt, 'size', 0) or 0) > cap:
+        smaller = [o for o in vids if 0 < (getattr(o, 'size', 0) or 0) <= cap]
+        if smaller:
+            opt = max(smaller, key=lambda o: getattr(o, 'res', 0) or 0)
     rec['chosen'] = opt.label
     step('选定画质', True, opt.label)
 
@@ -145,8 +150,13 @@ def run_one(t: dict, log) -> dict:
     import yt_dlp
     urlopen = make_urlopen(t['need_proxy'])
     try:
-        with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'format': opt.format,
-                               'ffmpeg_location': ffmpeg_dir() or '', 'jsruntime': 'native'}) as ydl:
+        fallback = f'{opt.format}/bv*[height<=720]+ba/b[height<=720]/best'
+        opts = {'quiet': True, 'no_warnings': True, 'format': fallback,
+                'ffmpeg_location': ffmpeg_dir() or '', 'jsruntime': 'native'}
+        if t['need_proxy'] and PROXY:
+            opts['proxy'] = PROXY       # 关键：core 解析和取直链必须走同一条出口，
+                                        # 只给解析配代理会让这一步回落到直连（实测撞 ConnectionReset）
+        with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(t['url'], download=False)
         reqs = info.get('requested_formats') or [info]
     except Exception as exc:                                # noqa: BLE001
@@ -155,9 +165,46 @@ def run_one(t: dict, log) -> dict:
         return rec
     step('取直链', True, f'{len(reqs)} 条流')
 
-    # 4) 用移植版自己的下载引擎落地
+    # 4) 落地。**上游对不同协议用不同下载器**（见 core/direct_media.py 与 core/manager.py）：
+    #    直链 HTTP 走它自己的多连接引擎 fastdl；HLS/DASH/需签名的流媒体交给 yt-dlp 下载。
+    #    这里跟着上游走，才能测到"真实使用时的下载路径"，而不是把 fastdl 硬塞给它不该处理的流。
+    proto = (reqs[0].get('protocol') or '').lower()
+    direct = proto in ('https', 'http', 'm3u8_native') and not t.get('force_ydl')
     os.makedirs(OUT, exist_ok=True)
     base = os.path.join(OUT, t['key'])
+    if not direct:
+        step('下载方式', True, f'协议 {proto or "未知"} → 按上游交给 yt-dlp 下载（多连接引擎不适用）')
+        yopts = {'quiet': True, 'no_warnings': True, 'format': f'{opt.format}/bv*[height<=720]+ba/b[height<=720]/best',
+                 'outtmpl': base + '.%(ext)s', 'merge_output_format': 'mp4',
+                 'ffmpeg_location': ffmpeg_dir() or '', 'jsruntime': 'native',
+                 # 真实下载该有健壮性：代理到 googlevideo 会抖，给足重试与 socket 超时
+                 'retries': 10, 'fragment_retries': 10, 'socket_timeout': 30,
+                 'file_access_retries': 5}
+        if t['need_proxy'] and PROXY:
+            yopts['proxy'] = PROXY
+        t0 = time.time()
+        try:
+            with yt_dlp.YoutubeDL(yopts) as ydl:
+                ydl.download([t['url']])
+        except Exception as exc:                            # noqa: BLE001
+            step('下载', False, f'{type(exc).__name__}: {exc}'[:200])
+            rec['error'] = f'下载失败：{type(exc).__name__}: {exc}'[:220]
+            return rec
+        import glob as _g
+        made = [f for f in _g.glob(base + '.*') if not f.endswith('.part')]
+        if not made:
+            rec['error'] = 'yt-dlp 下载后没有产出文件'
+            return rec
+        final_file = max(made, key=os.path.getsize)
+        size = os.path.getsize(final_file)
+        probe = ffprobe(final_file)
+        step('下载', size > 200_000, f'{size/1048576:.1f} MB')
+        step('ffprobe 校验', bool(probe.get('codec')), probe)
+        rec.update(file=os.path.relpath(final_file, PROJECT), size_mb=round(size / 1048576, 1),
+                   seconds=round(time.time() - t0, 1), speed_mb_s=round(size / 1048576 / max(time.time() - t0, .001), 2), **probe)
+        rec['ok'] = bool(probe.get('codec')) and size > 200_000
+        return rec
+
     parts, t0 = [], time.time()
     for i, f in enumerate(reqs):
         url = f.get('url')

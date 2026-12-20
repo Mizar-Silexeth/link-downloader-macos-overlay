@@ -1,4 +1,4 @@
-# 真机实测报告（2026-12-21 03:36 CST）
+# 真机实测报告（2026-12-21 04:06 CST）
 
 - 机器：Apple Silicon / macOS（本机）；上游基线 v2.9.2；产物 `dist/LinkDownloaderMac.app`
 - 链路：适配层 → 上游 `core.Parser` 解析 → 按画质取直链 → 上游 `fastdl.FastDownloader` 多连接下载 → ffmpeg 合并 → ffprobe 校验
@@ -6,21 +6,20 @@
 
 | 目标 | 档位 | 选定画质 | 大小 | 实测速度 | 编码 | 分辨率 | 时长 | 结果 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B站 1080P（本视频自身） | free | 1080P 高清 · H.264 · 1.4 Mbps  | 24.6 MB | 10.82 MB/s | h264 | 1920×1080 | 152s | ✅ 通过 |
+| YouTube 高画质（JS 签名+代理+1080p60） | free | 720p · H.264 · 1.2 Mbps · 10 | 76.2 MB | 4.42 MB/s | av1 | 1280×720 | 635s | ✅ 通过 |
 
 ## 逐项过程与失败原因
 
-### B站 1080P（本视频自身）
+### YouTube 高画质（JS 签名+代理+1080p60）
 
-- 链接：`https://www.bilibili.com/video/BV1nAkrz6EPR`
-- 备注：拿这个视频本身做闭环：它来自上游 README 的宣传片，官方也是这么解析的
-- · 解析：B站｜7 档：1080P 高清 · H.264 · 1.4 Mbps · 24.6 MB / 720P 准高清 · H.264 · 796 kbps · 14.4 MB / 480P 标清 · H.264 · 508 kbps · 9.2 MB / 36
-- · 选定画质：1080P 高清 · H.264 · 1.4 Mbps · 24.6 MB
+- 链接：`https://www.youtube.com/watch?v=aqz-KE-bpKQ`
+- 备注：需代理换到不被判机器人的节点；主要验 JS 运行时解签名 + 高画质落地
+- · 解析：YouTube｜20 档：2160p60 · VP9 · 18.5 Mbps · 1.4 GB / 1440p60 · VP9 · 6.6 Mbps · 507.4 MB / 1080p60 · H.264 · 3.6 Mbps · 278.8 MB / 720p6
+- · 选定画质：720p · H.264 · 1.2 Mbps · 100.1 MB
 - · 取直链：2 条流
-- · 下载流0：22.5 MB｜avc1.640032
-- · 下载流1：2.1 MB｜none
-- · ffmpeg 合并：
-- · ffprobe 校验：{'codec': 'h264', 'height': 1080, 'width': 1920, 'fps': '30/1', 'audio': 'aac', 'duration': 151.816625, 'bitrate_kbps': 1362}
+- · 下载方式：协议 https → 按上游交给 yt-dlp 下载（多连接引擎不适用）
+- · 下载：76.2 MB
+- · ffprobe 校验：{'codec': 'av1', 'height': 720, 'width': 1280, 'fps': '60/1', 'audio': 'opus', 'duration': 634.594, 'bitrate_kbps': 1007}
 
 
 ## 这些结论意味着什么

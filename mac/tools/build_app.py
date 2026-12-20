@@ -931,7 +931,7 @@ def clean(keep_pyi: bool, dist_dir: Path) -> None:
 
 def size_guard(dist_dir: Path, build_dir: Path) -> int:
     d, b = du(dist_dir), du(build_dir)
-    print(f'[体积] dist {human(d)} = {d:,} 字节；build {human(b)} = {b:,} 字节')
+    print(f'[体积] 产物目录 {dist_dir.name or dist_dir} {human(d)} = {d:,} 字节；build {human(b)} = {b:,} 字节')
     if d > int(SIZE_LIMIT_GIB * 1024 ** 3):
         raise BuildError(f'产物总量 {human(d)}（{d:,} 字节）超过约定上限 {SIZE_LIMIT_GIB:g} GiB —— 先停下来报告')
     return d
