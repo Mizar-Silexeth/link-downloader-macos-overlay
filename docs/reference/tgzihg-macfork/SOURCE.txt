@@ -1,0 +1,1 @@
+来源 https://github.com/tgzihg/link-downloader-macos （GPL-3.0，浅克隆于 2026-12-20，仅留存被审计的 mac 相关实现原文，不作代码使用）
