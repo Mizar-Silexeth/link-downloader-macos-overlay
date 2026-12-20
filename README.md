@@ -54,6 +54,19 @@ QT_QPA_PLATFORM=offscreen python -m mac.overlay # 真正打开界面
 
 数据落在 `~/Library/Application Support/VideoDownloader`（上游读 `APPDATA`，我们在 import 前把它指到 mac 规范位置，这一步也不在上游代码里）。
 
+### 从源码自己打成 .app / .dmg
+
+前置：Apple Silicon 的 Mac；`ffmpeg`/`ffprobe` 在 `/opt/homebrew/bin`、`/usr/local/bin` 或 PATH 里（`brew install ffmpeg`）；磁盘留够 ≥8 GB（脚本有磁盘闸门，防当年那次写满事故）。
+
+```sh
+# 先按上面装好 .venv 与 requirements，再：
+.venv/bin/python mac/tools/build_app.py                 # 产出 dist/LinkDownloaderMac.app + .dmg + SHA-256
+# 可选：--skip-dmg 只出 app；--ffmpeg-dir DIR 指定；--min-free-gib N 改磁盘闸门；--version X 覆盖版本号
+bash mac/tools/verify_app.sh                            # 打完自检：架构/外链/签名/校验和
+```
+
+打完的 .app **仍是 ad-hoc 签名**（没办 Apple 公证），自己打也一样要右键放行。这条既是"你想在我没公证时用自家钥匙重签"的路子，也是 GPL-3.0 §6 要求的**完整对应源码必须能重建出发布版**。
+
 ## 安全说明
 
 - **主密钥** `os.urandom(32)` 存 macOS 钥匙串（service `com.mizar.linkdownloader.mac`），通过 Security.framework C 接口读写，**不进任何命令行参数**。
