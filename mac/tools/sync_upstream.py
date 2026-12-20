@@ -29,7 +29,7 @@ import tempfile
 PROJECT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VENDOR = os.path.join(PROJECT, 'vendor', 'link-downloader')
 STAMP = os.path.join(PROJECT, 'vendor', 'UPSTREAM.txt')
-NETP = '/Users/mac/dsh-hardening/scripts/netp'
+NETP = os.environ.get('LDM_NETP') or shutil.which('netp') or ''   # 可选代理包装器，不写死本机个人路径
 UPSTREAM = 'MoyerZhang-Claude/link-downloader'
 SKIP_DIRS = {'.git', '__pycache__', '.venv', 'node_modules'}
 
