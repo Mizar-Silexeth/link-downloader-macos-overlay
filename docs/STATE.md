@@ -19,7 +19,9 @@ ffmpeg 认得出、字体不回落、单实例有效、自动更新被拦死的�
 | GCM + 路径 AAD + 恢复码 | `mac/credentials.py` | `mac/tests/test_credentials.py` 13 项 ALL PASS |
 | 注入点漂移探针 + 快照核对 | `mac/tools/sync_upstream.py` | 11 探针 OK，与官方 tarball 逐字节一致（582 文件） |
 | 体检器 | `mac/tools/check_overlay.py` | ALL PASS（含"密文换文件后拒绝解密"） |
-| 上游缺陷审计 | `docs/AUDIT-existing-mac-port.md` | 行号可核对，tgzihg 原文留存 `docs/reference/` |
+| ⌘ 键位映射 | `mac/overlay.py::mac_key_sequence` + `patch_shortcuts` | `test_shortcuts.py` 13 项 ALL PASS，实测 `QShortcut(QKeySequence('Ctrl+L'))` 打补丁后解析为 `Meta+L` |
+| 上游 cookie 往返缺陷复现 | `mac/tools/repro_cookie_roundtrip.py` | `--strict` 下按预期返回 1（缺陷存在），附结构同形证明 |
+| 上游缺陷审计报告 | `docs/AUDIT-existing-mac-port.md` | 行号可核对，tgzihg 原文留存 `docs/reference/` |
 | 发布方案与流量账 | `docs/RELEASE-PLAN.md` | 含 9 家第三方移植与 #49 已公证的事实核对 |
 
 ## 待做（不装已完成）
@@ -57,6 +59,16 @@ ffmpeg 认得出、字体不回落、单实例有效、自动更新被拦死的�
 6. **派单时我把 Chrome macOS 的 PBKDF2 salt 写成 `peanuts`（那是 Linux Chromium 的参数），
    又把 Edge 的 Keychain account 写成 `Edge`（真值 `Microsoft Edge`）**——两条都被执行者用真机数据推翻。
    教训：给子代理的"硬事实"要么标来源，要么标"待验证"；把记忆当资料发出去，就是把错误当权威发出去。
+7. **做 mac Qt 键位时差点写下"Cmd+"**：直觉认为 macOS 就该写 `Cmd+L`，实测 PySide6 6.12 里
+   `QKeySequence('Cmd+L').toString()` 返回**空串**——它不报错，只是变成一个解析不出来的序列，
+   快捷键会**静默全废**，比不翻更糟。Qt 便携串只认 `Shift+/Ctrl+/Alt+/Meta+/Keypad+`，
+   macOS 的 Command 键对应的是 **`Meta+`**（`Cmd` 只出现在本机化输出里，不是输入 token）。
+   这条已被 `test_shortcuts.py` 里的一条反例断言钉住（`Cmd+L` 必须解析为空才算测试通过）。
+   —— 记给全体我：**平台名不等于 API token，猜不得。**
+8. **决策记录**：`mac/cookies_mac.py` 已完成，但**不在主人这台机器上接线验证**——上游那条路
+   （`app/browser.py` → 启动浏览器带调试端口 → CDP 读 cookie）会真的拉起 Chrome/Edge 进程、
+   可能弹系统授权框，属于干扰主人。接线留到 CI（无头 runner）做；本机只保留"静态只读解密"这条
+   不启动任何进程的路径。
 
 ## 主人的长期偏好（本轮新暴露的）
 - 关心"能不能蹭到流量"这种现实收益，需要的是**真实竞争数据与转化率**，不是"我们能做"。
