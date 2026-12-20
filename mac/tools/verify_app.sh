@@ -188,6 +188,61 @@ else
     fail "notices 没进包，设置页会弹「随包许可文件不完整」"
 fi
 
+# ---------------------------------------------------------------- 5b. 随包数据（上游按 _MEIPASS 读的那些）
+head_ "5b. 随包数据"
+rs="$BUNDLE/Contents/Resources"; fw="$BUNDLE/Contents/Frameworks"
+n_fonts="$(ls "$rs/app/fonts"/*.ttf 2>/dev/null | wc -l | tr -d ' ')"
+if [ "${n_fonts:-0}" -ge 5 ]; then pass "界面字体随包：app/fonts 里 $n_fonts 个 ttf（theme.py:178 读 _MEIPASS/app/fonts）"; else fail "app/fonts 只有 ${n_fonts:-0} 个 ttf，字体会回落到宋体"; fi
+if [ -f "$rs/app/icon.ico" ]; then pass "窗口图标 app/icon.ico 在位（ui_kit.py:25）"; else fail "缺 app/icon.ico"; fi
+if [ -f "$fw/app/fonts/OFL.txt" ] 2>/dev/null; then :; fi
+for pair in "ytdlp_version.txt" "bundled_deps.json"; do
+    if [ -f "$rs/$pair" ] && [ -e "$fw/$pair" ]; then pass "$pair：Resources 在位 + Frameworks(_MEIPASS) 侧可见"; else fail "$pair 缺一侧（Resources 或 Frameworks）"; fi
+done
+for n in common windows; do
+    if [ -f "$rs/notices/$n.txt" ]; then pass "notices/$n.txt 在位"; else fail "缺 notices/$n.txt"; fi
+done
+
+# ---------------------------------------------------------------- 5c. 冻结版自检（独立跑产物）
+head_ "5c. 冻结版 --selftest 独立复跑"
+sandbox="$ROOT/build/verify-tmp"
+rm -rf "$sandbox"; mkdir -p "$sandbox/home" "$sandbox/appdata"
+st_out="$sandbox/selftest.txt"
+env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    HOME="$sandbox/home" USERPROFILE="$sandbox/home" APPDATA="$sandbox/appdata" \
+    TMPDIR="$sandbox" QT_QPA_PLATFORM=offscreen LDM_KEYSTORE=file \
+    XPC_FLAGS=0x0 __CF_USER_TEXT_ENCODING=0x1F5:0x0:0x0 \
+    "$BUNDLE/Contents/MacOS/$APP_NAME" --selftest "$st_out" >"$sandbox/stdout.log" 2>&1 &
+st_pid=$!
+( sleep 150; kill -0 "$st_pid" 2>/dev/null && kill -9 "$st_pid" 2>/dev/null ) & watchdog=$!
+wait "$st_pid"; st_rc=$?
+kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
+if [ $st_rc -ne 0 ]; then
+    fail "冻结版 --selftest 退出码 $st_rc（超时被杀就是 137）；输出：$(head -c 300 "$sandbox/stdout.log")"
+elif [ ! -s "$st_out" ]; then
+    fail "冻结版 --selftest 没写出文件"
+else
+    pass "冻结版 --selftest 跑通（零链接、不联网）"
+    sed 's/^/         /' "$st_out"
+    ffline="$(grep -a '^ffmpeg:' "$st_out" | head -1 | cut -d: -f2- | tr -d ' ')"
+    case "$ffline" in ''|None|none) fail "冻结版里 ffmpeg_dir() = 「${ffline:-空}」—— 包内 ffmpeg 没被上游认出来";;
+        *) pass "冻结版认到 ffmpeg 目录：$ffline" ;;
+    esac
+    store="$(grep -a '^secure store:' "$st_out" | head -1 | cut -d: -f2- | tr -d ' ')"
+    if [ "$store" = "ok" ]; then
+        pass "冻结版 secure store = ok（适配层的凭据后端在产物里生效）"
+    else
+        fail "冻结版 secure store = 「${store:-没打印}」，不是 ok —— 适配层没烤进包，凭据会回到上游的明文落盘"
+    fi
+    ytl="$(grep -a '^yt-dlp:' "$st_out" | head -1 | cut -d: -f2- | tr -d ' ')"
+    want="$(cat "$rs/ytdlp_version.txt" 2>/dev/null)"
+    if [ -n "$ytl" ] && [ "$ytl" = "$want" ]; then pass "冻结版内核版本 $ytl 与随包 ytdlp_version.txt 一致"; else fail "内核版本对不上：冻结版 $ytl vs 随包 $want"; fi
+    if grep -qa "mac-overlay. INSTALL FAILED" "$sandbox/stdout.log"; then
+        fail "stderr 里有 [mac-overlay] INSTALL FAILED —— 适配层装载报错"
+    fi
+    grep -a "mac-overlay" "$sandbox/stdout.log" 2>/dev/null | sed 's/^/         /'
+fi
+rm -rf "$sandbox"
+
 # ---------------------------------------------------------------- 6. 签名
 head_ "6. codesign / spctl"
 if codesign --verify --deep --strict --verbose=2 "$BUNDLE" >/tmp/ld_verify_sign.txt 2>&1; then

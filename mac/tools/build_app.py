@@ -938,29 +938,29 @@ def size_guard(dist_dir: Path, build_dir: Path) -> int:
 
 
 UNRESOLVED = (
-    'pan-engine 未编译（本机没有 Go）：网盘分区能起来但功能不可用。实测证据：offscreen 跑起来后 '
-    'app.log 里出现「网盘：找不到网盘解析组件：<bundle>/Contents/Frameworks/pan-engine.exe」，'
-    '由 pan_ui.py:1674 的 notice 提示 + 「重试」按钮承接，进程没崩',
+    'pan-engine 未编译（本机没有 Go）：网盘分区能起来但功能不可用。实测证据：offscreen 起来后 app.log 里是'
+    '「网盘：找不到网盘解析组件：<bundle>/Contents/Frameworks/pan-engine.exe」，由 pan_ui.py:1674 的 notice + '
+    '「重试」按钮承接，进程不崩（上游 pan.py:91 在冻结版里按字面量找 pan-engine.exe，包里没有）',
     'ad-hoc 签名 + 无 notarize：换到 Gatekeeper 评估开着的机器上必拒。本机 spctl 报 accepted 只是因为 '
-    'assessments disabled（原文与 spctl --status 一起记在 SIGNING.txt）',
+    'assessments disabled（原文连 spctl --status 一起记在 SIGNING.txt，别把这条当放行结论用）',
     '规定命令 codesign --force --deep --options runtime --sign - 签完的产物起不来：hardened runtime + ad-hoc '
-    '打开 Library Validation，主程序 dlopen 自家 Contents/Frameworks/Python 被 dyld 判「different Team IDs」拒载'
-    '（退出码 255）。构建脚本按实测流程再补一次 --entitlements（disable-library-validation）才可用，'
-    '两次的 codesign/spctl 原文都记在 SIGNING.txt',
-    '上游是纯 Windows 版：ffmpeg_dir()（config.py:364）与 danmaku.py / gif.py / library_ui.py / core/manager.py / '
-    'core/options.py 共 11 个调用点按字面量 ffmpeg.exe / ffprobe.exe 找可执行，pan.py:91 还找 pan-engine.exe。'
-    '纪律不许改 vendor，所以产物里同一份 Mach-O 另存了 .exe 名字（多花 0.7 MB）；这是适配层的妥协，'
-    '不是上游的样子',
-    '内置 ffmpeg 取自本机 Homebrew 9.0.2（arm64），其 Mach-O minos=27：老系统上界面能起，但转码/合并会跑不动。'
-    '要发外部用户得换一份 minos 低的 ffmpeg 或自编',
-    'secure_store 没有 macOS 后端（app/secure_store.py:50 available() 只认 Keystore/Windows），实测 '
-    '「secure store: FAIL」：macOS 上代理与 yt_api_key 会以明文写进数据目录的 config.json，'
-    '并且 _store_settings 在 available() 为 False 时遇到这两个键会抛 OSError（「当前设备无法加密网络设置」）',
-    '内置浏览器那条路依赖 app/browser.py:88 的 os.name == "nt" 判定，macOS 上恒报「没有找到 Edge / Chrome」：'
-    '网站登录、Cookie 刷新、资源嗅探在移植层里暂时不可用（实测 --selftest 输出为证）',
-    'zxing-cpp 没装进 .venv（上游 requirements 有，本机这轮没装）：截图识别二维码这条路走不通，'
+    '会打开 Library Validation，主程序 dlopen 自家 Contents/Frameworks/Python 被 dyld 判「different Team IDs」'
+    '拒载（退出码 255）。构建脚本再补一次同参数 + --entitlements（disable-library-validation）才可用；'
+    '两次签名的 codesign/spctl 原文都记在 SIGNING.txt。要真正发布得换开发者证书并 notarize',
+    '上游这份 v2.9.2 快照是纯 Windows 版：config.py:364 的 ffmpeg_dir() 与 danmaku.py / gif.py / library_ui.py / '
+    'core/manager.py / core/options.py 共 11 个调用点按字面量 ffmpeg.exe / ffprobe.exe 拼路径。纪律不许改 vendor，'
+    '所以包里同一份 Mach-O 另存了 .exe 名字（多花 0.7 MB）；适配层的 patch_ffmpeg 也一并放宽了查找',
+    '内置 ffmpeg 取自本机 Homebrew 9.0.2（arm64），其 Mach-O minos=27：低于 macOS 27 的系统上界面能起、'
+    '转码/合并跑不动。要发给外部得换一份 minos 低的 ffmpeg 或自编译',
+    'macOS 钥匙串这条路要靠主人授权，构建与验收探针一律用 LDM_KEYSTORE=file 走文件密钥后端'
+    '（HOME/APPDATA 圈在 build/probe-* 与 build/verify-tmp 里，不碰真机用户目录、不弹系统授权框）。'
+    '真实发布件里钥匙串后端能否工作，需要在你的账号下手动验一次',
+    '内置浏览器 / 网站登录那条路还没接线：上游 app/browser.py:88 的 available() 硬判 os.name == "nt"，'
+    '冻结版 --selftest 实测报「browser: 没有找到 Edge / Chrome」；mac/cookies_mac.py 已能用但没接进上游',
+    'zxing-cpp 没装进 .venv（上游 requirements 里有）：截图识别二维码这条路走不通，'
     'app/qr_import.py 会抛「缺少识别二维码的组件 zxing-cpp」',
-    '数据目录沿用上游 data_root()，macOS 上没有 %APPDATA%，落到 ~/VideoDownloader（未改 vendor）',
+    '数据目录由适配层 prepare_data_dir() 指到 ~/Library/Application Support/VideoDownloader；'
+    '不装适配层时上游 data_root() 会落到 ~/VideoDownloader（未改 vendor）',
 )
 
 
