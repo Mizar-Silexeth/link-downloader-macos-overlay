@@ -49,6 +49,9 @@ jobs:
   verify:
     name: 探针 + 测试（不依赖上游是否发版）
     runs-on: macos-14          # Apple Silicon；PySide6 的 wheel 标记 macosx_14_0_universal2
+    # 定时班只跑 ubuntu logic（账户没 macOS runner 时，macos job 会排到 cancelled，公开页看着像坏）。
+    # macos 全量留给 PR 与手动触发（有 mac 机器时再点），不在定时里刷 cancelled。
+    if: github.event_name != 'schedule'
     steps:
       - uses: actions/checkout@v4
 
