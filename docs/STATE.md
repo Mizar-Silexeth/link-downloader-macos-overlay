@@ -29,14 +29,16 @@ ffmpeg 认得出、字体不回落、单实例有效、自动更新被拦死的�
    Chrome 272 条、Edge 1210 条真实 v10 密文全解出、域名头 100% verified。实现默认**只静态读盘**，
    不启动浏览器（本机两个浏览器都在跑，一旦走 CDP 就会真弹窗口，属干扰主人）。
    接线到上游 `app/browser.py`/`site_login.py` 这一步还没做。
-2. ⚠️ **构建器目前会产出「没装适配层」的 .app（真洞，未修）**：`mac/tools/build_app.py` 的
-   `Analysis(main=vendor/main.py)` 直接拿上游入口，没有 runtime hook，因此产出的包照样能启动、
-   凭据却回到明文、字体回落宋体、ffmpeg 仍找不到、自动更新也没拦——典型静默假绿。
-   我已写好 `mac/runtime_hook.py`（用 PyInstaller 的 hook 位在上游 main.py 之前跑 `overlay.install()`，
-   既修这个洞又不动 vendor 一字节），但 `build_app.py` 当时被并发会话持锁，**改动尚未落盘**。
-   接手的第一件事：给它加 `runtime_hooks=[.../mac/runtime_hook.py]`、`pathex` 补项目根、
-   `hiddenimports` 补 `mac.*`，再加一道 `_verify_overlay_baked_in()`：跑产物 `--selftest`，
-   断言 `secure store: ok` 才算构建成功。
+2. ~~构建器的静默假绿~~ **已修并验收**：`build_app.py` 把 `runtime_hooks` 挂在 `Analysis` 上
+   （PyInstaller 6 的 `EXE()` 没这参数，挂错会被 `**kwargs` 静默吞掉——构建器注释里记着这条），
+   并在构建末尾断言产物必须输出 `[mac-overlay] installed`，缺了就 `BuildError`。
+   独立验收：跑**产物自己的二进制** `--selftest` → `secure store: ok`、
+   `ffmpeg` 指向 `Contents/Frameworks/ffmpeg`（随包自带，用户不需要 Homebrew）；
+   `verify_app.sh` 0 项失败；dmg 的 sha256 我另算一遍与 CHECKSUMS.txt 一致。
+   ⚠️ 本机 `spctl` 是 `assessments disabled`（Gatekeeper 被关），所以验收里那条 `accepted`
+   **不能外推**成"用户双击就能开"；adhoc 签名在开了 Gatekeeper 的机器上必被拦。README 状态表里
+   已明写「我不会对你说下载双击就能开」，不许美化。
+
 3. `⌘` 键位与菜单、通知中心、"移到废纸篓"（上游 `to_recycle_bin` 在 mac 上返回 False）
 4. 可选：Go 网盘引擎 `GOOS=darwin GOARCH=arm64`（本机无 Go，无 cgo 所以一行能交叉编译）
 5. CI 已写（`.github/workflows/mac-sync.yml`，语法已校验，`--print-latest` 真跑通返回 `v2.9.2`）；
