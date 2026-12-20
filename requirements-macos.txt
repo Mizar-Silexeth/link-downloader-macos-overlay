@@ -21,10 +21,17 @@ PySide6-Essentials==6.12.0
 # 我们自己的凭据后端显式依赖，不再靠传递依赖
 pycryptodomex==3.24.2
 
+# 适配层 patch_ssl_ca 运行期要用 certifi 给解释器指根证书（macOS 上 python.org 版不读系统证书）。
+# 它虽是 yt-dlp 的传递依赖，但显式锁住：哪天 yt-dlp 动了 extras，mac 下载不会因缺证书静默失败。
+certifi
+
 # 上游运行期需要
 requests==2.34.2
 segno==1.6.6
 zxing-cpp==3.2.2
+# 可选兜底：cookies_mac 的 AES 首选上面的 pycryptodomex，装不上才退用 cryptography；非必需，留着无害。
+# cryptography
+
 
 # 出 .app 用
 pyinstaller==6.22.3
