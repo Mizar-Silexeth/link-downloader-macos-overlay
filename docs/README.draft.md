@@ -40,7 +40,8 @@ $ .venv/bin/python mac/tools/sync_upstream.py --check
 | 从浏览器读取登录态（Cookie） | ✅ 静态解密已通，不启动浏览器 | 本机 Chrome 159 的 272 条、Edge 的 1210 条 v10 密文全部解出，域名头 100% verified；19 项单测 |
 | ⌘ 键位 / 通知 / 移到废纸篓 | 🚧 待接 | 上游 `to_recycle_bin()` 在非 Windows 返回 `False` |
 | 百度/夸克/123/Mega 网盘 | 🚧 需编译 Go 引擎 | 纯 Go 无 cgo，`GOOS=darwin GOARCH=arm64` 可交叉编译；不装也不影响视频功能 |
-| `.app` / `.dmg` 成品包 | 🚧 开发中 | 见 `mac/tools/` |
+| `.app` / `.dmg` 成品包 | ✅ 已产出并独立验收 | `dist/LinkDownloaderMac-2.9.2-macos-arm64.dmg` 70 MB；跑**产物里的二进制**自检得到 `secure store: ok`、`ffmpeg` 指向包内自带副本、`[mac-overlay] installed`；验收脚本 0 项失败，dmg 校验和独立复算一致 |
+| 双击直接打开 | ⛔ 做不到 | 只有 ad-hoc 签名，没办 Apple 开发者签章。第一次必须右键「打开」或在 系统设置 → 隐私与安全性 里点放行。**我不会对你说"下载双击就能开"** |
 
 ## 上手（当前阶段：源码运行）
 
