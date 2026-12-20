@@ -75,3 +75,12 @@ ffmpeg 认得出、字体不回落、单实例有效、自动更新被拦死的�
 ## 主人的长期偏好（本轮新暴露的）
 - 关心"能不能蹭到流量"这种现实收益，需要的是**真实竞争数据与转化率**，不是"我们能做"。
 - 接受先审计他人缺陷再动手的节奏；对"我们能不能做得更好"要的是可证伪的差异点清单。
+
+
+## 发布完成 2026-12-21
+- 仓库（公开）：https://github.com/Mizar-Silexeth/link-downloader-macos-overlay
+- Release v2.9.2：6 产物全 uploaded（dmg 70MB、完整对应源码 tar.gz 11.8MB、CHECKSUMS/SIGNING/BUILD-REPORT/REALWORLD-TEST）
+- 真机实测通过：B站 1080P×2 + YouTube 720p60 真下载落地，ffprobe 校验；代理节点已还原、Clash 密钥临时文件已覆零清除
+- 发布前隐私扫描：QQ/邮箱/令牌无命中（命中的是上游公开群号与图标文件名误报）；已移除 sync_upstream 写死的本机个人路径
+- 实测垃圾 197M 视频已送废纸篓（主人当轮明确要求清理）
+- 遗留：X 那条是图片推文未验到视频；全局热键/无边框标题栏/macOS 废纸篓 上游未支持
