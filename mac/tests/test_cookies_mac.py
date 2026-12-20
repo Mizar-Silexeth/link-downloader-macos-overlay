@@ -207,7 +207,7 @@ def test_unknown_prefix_is_reported_not_guessed():
     assert 'v20' in err and 'zzz' in err, err
     stats = cm.get_last_stats()
     assert stats['unsupported'] == {'v20': 1, 'zzz': 1}, stats
-    assert stats['total'] == 1 and stats['returned'] == 1, stats
+    assert stats['total'] == 3 and stats['returned'] == 1, stats      # 表里 3 条，只交出能解的 1 条
 
 
 def test_empty_table_returns_empty_without_error():
@@ -258,13 +258,35 @@ def test_plaintext_value_column_used_when_nothing_encrypted():
 
 
 def test_wrong_password_reports_undecryptable():
-    """Keychain 口令不对：不能返回垃圾，报「解不开」并返回空列表。"""
+    """Keychain 口令不对：不能返回垃圾，要说清「口令对不上」并返回空列表。"""
     rows = [row('SID', '.example.com', plaintext=b'abcdef')]
     with fake_browser(rows) as d, fake_keychain('the-wrong-secret'), no_subprocess():
         got = read(d)
     assert got == []
-    assert '解不开' in cm.get_last_error(), cm.get_last_error()
-    assert cm.get_last_stats()['undecryptable'] == 1
+    err = cm.get_last_error()
+    assert '解不开' in err and 'Keychain 口令' in err, err
+    stats = cm.get_last_stats()
+    assert 'key' not in stats, stats                    # 一个密钥候选都没通过
+    assert stats['returned'] == 0
+
+
+def test_key_derivation_candidates_including_saltysalt():
+    """本机实测（Chrome 159 / Edge）的 v10 是 PBKDF2(saltysalt,1003,sha1,16)，不是文档里的 peanuts：
+    两种派生都要能读出来，并在 stats 里如实记实际用了哪一组。放 4 条样本，让密钥判定不能靠运气。"""
+    for salt in (b'peanuts', b'saltysalt'):
+        key = cm.derive_key(PASSWORD, salt, 1003, 'sha1', 16)
+        rows = []
+        for i in range(4):
+            host = f'e{i}.example.com'
+            plain = hashlib.sha256(host.encode()).digest() + b'v-' + salt + str(i).encode()
+            rows.append(row(f'k{i}', '.' + host, blob=cm.encrypt_v10(plain, key)))
+        with fake_browser(rows) as d, fake_keychain(), no_subprocess():
+            got = read(d)
+        assert len(got) == 4, (salt, cm.get_last_error())
+        assert got[0]['value'] == (b'v-' + salt + b'0').decode(), got[0]['value']
+        st = cm.get_last_stats()
+        assert st['key']['salt'] == salt.decode(), st
+        assert st['key']['probes'] == 3, st                      # 抽 3 条当判据
 
 
 def test_keychain_failure_returns_empty_with_reason_and_right_service():
@@ -373,11 +395,23 @@ def test_missing_profile_and_unknown_browser_report_reason():
 
 
 def test_corrupt_blob_and_changed_schema_are_reported():
-    """密文长度不对 / cookies 表结构被换掉：如实报「解不开」/「表结构变了」，不返回垃圾。"""
-    rows = [row('broken', '.example.com', blob=b'v10' + b'A' * 13)]      # 去前缀后不是 16 的倍数
+    """坏密文 / cookies 表结构被换掉：如实报，不返回垃圾，也不把坏数据甩锅成「口令不对」。"""
+    rows = [row('broken', '.example.com', blob=b'v10' + b'A' * 13),        # 去前缀后不是 16 的倍数
+            row('good', '.example.com', plaintext=b'ok-value')]
     with fake_browser(rows) as d, fake_keychain(), no_subprocess():
+        got = read(d)
+    assert [c['name'] for c in got] == ['good'], got
+    assert got[0]['value'] == 'ok-value'
+    st = cm.get_last_stats()
+    assert st['undecryptable'] == 1 and st['key']['salt'] == 'peanuts', st
+    assert '解不开' in cm.get_last_error(), cm.get_last_error()
+
+    # 整库都是坏长度：报「数据/格式坏了」，不赖给 Keychain 口令
+    with fake_browser([row('broken', '.example.com', blob=b'v10' + b'A' * 13)]) as d, \
+            fake_keychain(), no_subprocess():
         assert read(d) == []
-        assert '解不开' in cm.get_last_error(), cm.get_last_error()
+        err = cm.get_last_error()
+        assert '长度不合法' in err and 'Keychain 口令' not in err, err
 
     tmp = tempfile.mkdtemp(prefix='ld-mac-test-')
     try:

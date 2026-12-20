@@ -49,16 +49,16 @@ def _net(url, dest, timeout=180):
 
 
 def latest_tag() -> str:
-    done = _run(['/usr/bin/git', 'ls-remote', '--tags', f'https://github.com/{UPSTREAM}'], timeout=90) \
-        if False else None
-    # git ls-remote 在国内直连常挂，优先用 tag 名排序（tarball 端点不需要认证）
+    """列上游 tag。git ls-remote 在国内直连常挂，所以直连与代理各试一次。"""
+    err = ''
     for prefix in ([], [NETP] if os.path.exists(NETP) else []):
         out = _run(prefix + ['git', 'ls-remote', '--tags', f'https://github.com/{UPSTREAM}'], timeout=90)
         if out.returncode == 0:
             tags = re.findall(r'refs/tags/(v[\d.]+)$', out.stdout, re.M)
             if tags:
                 return max(tags, key=lambda t: [int(x) for x in t[1:].split('.') if x.isdigit()])
-    raise RuntimeError('拿不到上游 tag 列表（网络与代理都失败）')
+        err = (out.stderr or '').strip()[:160]
+    raise RuntimeError(f'拿不到上游 tag 列表（直连与代理都失败）：{err}')
 
 
 # ---------------------------------------------------------------- 注入点探针
@@ -193,8 +193,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--check', action='store_true', help='只体检，不下载源码')
     ap.add_argument('--to', metavar='TAG', help='同步到指定 tag')
+    ap.add_argument('--print-latest', action='store_true', help='只打印上游最新 tag 后退出（CI 用来比版本）')
     ap.add_argument('--no-pristine', action='store_true', help='跳过与上游 tarball 的逐字节核对（省一次下载）')
     args = ap.parse_args()
+
+    if args.print_latest:
+        print(latest_tag())
+        return 0
 
     if not args.check:
         tag = args.to or latest_tag()

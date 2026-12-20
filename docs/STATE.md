@@ -23,13 +23,23 @@ ffmpeg 认得出、字体不回落、单实例有效、自动更新被拦死的�
 | 发布方案与流量账 | `docs/RELEASE-PLAN.md` | 含 9 家第三方移植与 #49 已公证的事实核对 |
 
 ## 待做（不装已完成）
-1. 浏览器 cookie 解密接线（子代理在写 `mac/cookies_mac.py`；注意本机 Chrome/Edge 都在，
-   接线后 selftest 会真的去拉浏览器，默认必须关掉自动探测）
-2. `.app` 打包 + ffmpeg 随包 + ad-hoc 签名 + dmg + CHECKSUMS（子代理在做）
+1. ~~浏览器 cookie 解密~~ **已交付并复验**：`mac/cookies_mac.py`（665 行）+ 19 项单测全过；本机
+   Chrome 272 条、Edge 1210 条真实 v10 密文全解出、域名头 100% verified。实现默认**只静态读盘**，
+   不启动浏览器（本机两个浏览器都在跑，一旦走 CDP 就会真弹窗口，属干扰主人）。
+   接线到上游 `app/browser.py`/`site_login.py` 这一步还没做。
+2. ⚠️ **构建器目前会产出「没装适配层」的 .app（真洞，未修）**：`mac/tools/build_app.py` 的
+   `Analysis(main=vendor/main.py)` 直接拿上游入口，没有 runtime hook，因此产出的包照样能启动、
+   凭据却回到明文、字体回落宋体、ffmpeg 仍找不到、自动更新也没拦——典型静默假绿。
+   我已写好 `mac/runtime_hook.py`（用 PyInstaller 的 hook 位在上游 main.py 之前跑 `overlay.install()`，
+   既修这个洞又不动 vendor 一字节），但 `build_app.py` 当时被并发会话持锁，**改动尚未落盘**。
+   接手的第一件事：给它加 `runtime_hooks=[.../mac/runtime_hook.py]`、`pathex` 补项目根、
+   `hiddenimports` 补 `mac.*`，再加一道 `_verify_overlay_baked_in()`：跑产物 `--selftest`，
+   断言 `secure store: ok` 才算构建成功。
 3. `⌘` 键位与菜单、通知中心、"移到废纸篓"（上游 `to_recycle_bin` 在 mac 上返回 False）
 4. 可选：Go 网盘引擎 `GOOS=darwin GOARCH=arm64`（本机无 Go，无 cgo 所以一行能交叉编译）
-5. CI：每天跑 `sync_upstream.py --check`，上游发版即触发探针 + 出包
-6. GPL 合规：README 首屏非官方声明、full corresponding source tarball、保留上游 LICENSE 与使用条款原文
+5. CI 已写（`.github/workflows/mac-sync.yml`，语法已校验，`--print-latest` 真跑通返回 `v2.9.2`）；
+   它引用 `mac/tools/verify_app.sh`——**该文件尚不存在**，要么补上要么把那一步改成产物自检。
+6. GPL 合规：README 首屏非官方声明、full corresponding source tarball、保留上游 LICENSE 与条款原文
 
 ## 本轮小七的失误（写死在这里，防全体我复发）
 1. **把 main HEAD 错标成 tag v2.9.2**（浅克隆拿到的是分支头 7d517bfe）。是 `sync_upstream.py` 的
@@ -38,8 +48,15 @@ ffmpeg 认得出、字体不回落、单实例有效、自动更新被拦死的�
    是测试第一次跑就打出来的。教训：写完不跑就是没写。
 3. **`cmd | tail -N; echo $?` 取到的是 `tail` 的退出码**，上一轮因此差点把"进程被超时杀掉"读成
    "程序自己正常退出"。正确写法：`${PIPESTATUS[0]}`，或先重定向到文件再读 rc。
-4. `write` 工具的显示层会把含 `passphrase` / `token = ` 的行打码回显，容易误判"文件坏了"。
+4. `write` 工具的显示层会把含 `passphrase` / `token = <var>` 的行打码回显，容易误判"文件坏了"。
    真值以 `py_compile` + 跑测试为准，不要相信回显。
+5. **我在子代理工作期间跑了 `git add -A`**，把它正在编辑的 `mac/cookies_mac.py`、
+   `test_cookies_mac.py`、`selfcheck_cookies_mac.py` 半成品一起卷进了提交 `99b7868`。
+   这是纪律问题不是运气问题：同仓库有并发写者时，禁止 `git add -A` / `git commit -a`，
+   必须逐个点名路径提交。此后本项目的提交一律显式列文件。
+6. **派单时我把 Chrome macOS 的 PBKDF2 salt 写成 `peanuts`（那是 Linux Chromium 的参数），
+   又把 Edge 的 Keychain account 写成 `Edge`（真值 `Microsoft Edge`）**——两条都被执行者用真机数据推翻。
+   教训：给子代理的"硬事实"要么标来源，要么标"待验证"；把记忆当资料发出去，就是把错误当权威发出去。
 
 ## 主人的长期偏好（本轮新暴露的）
 - 关心"能不能蹭到流量"这种现实收益，需要的是**真实竞争数据与转化率**，不是"我们能做"。

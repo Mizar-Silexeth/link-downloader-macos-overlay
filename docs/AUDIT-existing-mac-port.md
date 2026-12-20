@@ -59,7 +59,15 @@ mac 用户一个都拿不到。
   默认宋体感字体。我们的处置：SANS/MONO/SERIF 换成 PingFang SC / Menlo / Songti SC。
 - `app/browser.py find_browser()` 只翻注册表与 Program Files。它补了 darwin 分支但**没有补 macOS 上
   Chrome cookie 的解密路径**（Chrome 系在 mac 上是 Keychain `"<品牌> Safe Storage"` + PBKDF2
-  salt=`peanuts` 1003 轮 + AES-128-CBC），所以「从浏览器导入登录态」在它那儿仍然是坏的。这一条我们正在补。
+  salt=`saltysalt` 1003 轮 sha1 → 16 字节 key、AES-**128**-CBC、IV 为 16 个空格、密文带 `v10` 前缀 +
+  32 字节 `SHA256(域名)` 校验头），所以「从浏览器导入登录态」在它那儿仍然是坏的。
+  > 更正记录（2026-12-21）：我最初写这里时按常见文档记成了 salt=`peanuts`（那是 **Linux**  Chromium 的
+  > 参数）。本机 `mac/cookies_mac.py` 用 Chrome 159.0.8154.110 的 272 条与 Edge 的 1210 条真实 v10 密文
+  > 实测：`peanuts` 全军覆没，`saltysalt` 60/60 通过。另一处实测纠正：Edge 的 Keychain account 是
+  > `Microsoft Edge`，不是 `Edge`（`-a Edge` 返回 rc=44）。两处均已独立复验（`security find-generic-password -g`
+  > 只看元数据即可确认 `"acct"<blob>="Microsoft Edge"`）。实现里保留两组候选并用「样本可解 + 填充合法 +
+  > 明文可读」当判据，因此版本漂移时会报错而不是硬吐垃圾。
+这一条我们正在补。
 
 ---
 

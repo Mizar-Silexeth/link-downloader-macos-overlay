@@ -21,9 +21,11 @@ def report(name: str, profile: str, domains: list[str] | None) -> int:
     got = cm.read_profile_cookies(name, profile, domains)
     st = cm.get_last_stats()
     err = cm.get_last_error()
-    print(f'  profile {profile}: 解出 {len(got)} 条 / 表内 {st.get("total", "?")} 条 / '
+    key = st.get('key')
+    print(f'  profile {profile}: 解出 {len(got)} 条 / 表内 {st.get("total", 0)} 条 / '
           f'解不开 {st.get("undecryptable", 0)} 条 / 前缀不认识 {st.get("unsupported") or "无"} / '
-          f'校验头未核实 {st.get("domain_check_unverified", 0)} 条 / 打开方式 {st.get("opened", "?")}')
+          f'域名头 {st.get("domain_check") or {}} / 打开方式 {st.get("opened", "-")}'
+          + (f' / 密钥 {key["salt"]}/{key["iterations"]}/{key["digest"]}' if key else ''))
     if got:
         hosts = {c['domain'].lstrip('.') for c in got}
         secure = sum(1 for c in got if c['secure'])

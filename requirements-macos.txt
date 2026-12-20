@@ -1,0 +1,30 @@
+# macOS 移植层的运行/构建依赖（锁版本，与上游 v2.9.2 的 requirements.txt 对齐）
+#
+# 为什么单独一份而不复用 vendor/link-downloader/requirements.txt：
+#   1. 上游那份里有 pyinstaller 的 Windows 打包假设，且没写 pycryptodomex——
+#      而我们的凭据后端直接 import Cryptodome，靠 yt-dlp[default] 传递依赖混进来是不负责任的
+#      （tgzihg 的移植正是如此，上游哪天动 extras 就会在用户点「保存登录」时炸）。
+#   2. CI 与 README 都从这里读，避免两处手抄漂移。
+#
+# 装法：
+#   /usr/local/bin/python3.14 -m venv .venv
+#   .venv/bin/python -m pip install -r requirements-macos.txt
+
+# 解析内核（与上游 requirements.txt 同版本；跟版时由 sync_upstream 提示一起改）
+yt-dlp[default,curl-cffi]==2026.12.12
+yt-dlp-ejs==0.9.0
+curl_cffi==0.16.3
+
+# 界面（abi3 wheel，macosx_14_0_universal2：Python ≥3.10 都能吃，arm64 与 x86_64 通吃）
+PySide6-Essentials==6.12.0
+
+# 我们自己的凭据后端显式依赖，不再靠传递依赖
+pycryptodomex==3.24.2
+
+# 上游运行期需要
+requests==2.34.2
+segno==1.6.6
+zxing-cpp==3.2.2
+
+# 出 .app 用
+pyinstaller==6.22.3

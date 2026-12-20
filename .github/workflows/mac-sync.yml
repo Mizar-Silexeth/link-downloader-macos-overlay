@@ -1,0 +1,148 @@
+name: 跟版 · 探针 · 出包（自动到 PR，永不自动发布）
+
+# 设计前提：上游六天发五个版本，手工跟版在数学上追不平。
+# 但"自动发布"意味着上游哪天塞进任何东西，我们就成了传播链的一环，而发出去的东西收不回。
+# 所以这条流水线的自动化止步于 PR：机器负责发现、验证、构建、算校验值，人负责按下 merge。
+
+on:
+  schedule:
+    - cron: '17 3,15 * * *'          # 每天两次，避开整点队列
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '强制同步到指定上游 tag（留空 = 自动取最新）'
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - 'mac/**'
+      - 'vendor/UPSTREAM.txt'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac-sync
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: 探针 + 测试（不依赖上游是否发版）
+    runs-on: macos-14          # Apple Silicon；PySide6 的 wheel 标记 macosx_14_0_universal2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 装依赖（锁版本，与 README 一致）
+        run: |
+          python -m pip install --upgrade pip
+          pip install "yt-dlp[default,curl-cffi]==2026.12.12" "yt-dlp-ejs==0.9.0" \
+                      "PySide6-Essentials==6.12.0" "pyinstaller==6.22.3" \
+                      "requests==2.34.2" "segno==1.6.6" "pycryptodomex==3.24.2"
+
+      - name: 快照必须等于它声称的 tag（防"我以为锁了其实没锁"）
+        run: python mac/tools/sync_upstream.py --check
+
+      - name: 适配层体检（含"上游改动面必须为 0"）
+        env:
+          LDM_KEYSTORE: file          # CI 里没有交互式钥匙串，用文件后端跑通逻辑
+          QT_QPA_PLATFORM: offscreen
+        run: python mac/tools/check_overlay.py
+
+      - name: 凭据与密钥层单测
+        run: python mac/tests/test_credentials.py
+
+      - name: 浏览器 cookie 解密单测（构造向量，不碰真实浏览器数据）
+        run: python mac/tests/test_cookies_mac.py
+
+  bump:
+    name: 发现上游新版本 → 同步 → 出包 → 开 PR
+    needs: verify
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install "yt-dlp[default,curl-cffi]==2026.12.12" "yt-dlp-ejs==0.9.0" \
+                      "PySide6-Essentials==6.12.0" "pyinstaller==6.22.3" \
+                      "requests==2.34.2" "segno==1.6.6" "pycryptodomex==3.24.2"
+
+      - name: 取上游最新 tag，与本地快照比
+        id: tag
+        run: |
+          want="${{ github.event.inputs.tag }}"
+          if [ -z "$want" ]; then
+            want=$(python mac/tools/sync_upstream.py --print-latest)
+          fi
+          have=$(sed -n 's/^tag=//p' vendor/UPSTREAM.txt | head -1)
+          echo "want=$want" >> "$GITHUB_OUTPUT"
+          echo "have=$have" >> "$GITHUB_OUTPUT"
+          echo "上游=$want 本地快照=$have"
+          if [ "$want" = "$have" ]; then echo "same=yes" >> "$GITHUB_OUTPUT"; else echo "same=no" >> "$GITHUB_OUTPUT"; fi
+
+      - name: 没有新版本就收工（省 runner 时间，也省一次假绿）
+        if: steps.tag.outputs.same == 'yes'
+        run: echo "上游未发版，跳过同步与构建"
+
+      - name: 同步 vendor 到新 tag
+        if: steps.tag.outputs.same == 'no'
+        run: python mac/tools/sync_upstream.py --to "${{ steps.tag.outputs.want }}"
+
+      - name: 同步后重跑探针（上游改了注入点形状，这里必须红）
+        if: steps.tag.outputs.same == 'no'
+        env:
+          LDM_KEYSTORE: file
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python mac/tools/check_overlay.py
+          python mac/tests/test_credentials.py
+
+      - name: 构建 .app / .dmg
+        if: steps.tag.outputs.same == 'no'
+        env:
+          # 无开发者证书时 build_app.py 会退到 ad-hoc 签名并如实写进 SIGNING.txt，不假装通过 Gatekeeper
+          LDM_BUILD_MIN_FREE_GB: '8'
+        run: python mac/tools/build_app.py
+
+      - name: 校验产物（架构 / 外链 / 签名 / 校验和）
+        if: steps.tag.outputs.same == 'no'
+        run: bash mac/tools/verify_app.sh
+
+      - name: 上传产物（保留 30 天，供人先试再决定要不要发 release）
+        if: steps.tag.outputs.same == 'no'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinkDownloaderMac-${{ steps.tag.outputs.want }}
+          path: |
+            dist/*.dmg
+            dist/CHECKSUMS.txt
+            dist/SIGNING.txt
+          retention-days: 30
+
+      - name: 开 PR（唯一的人工闸门在这里）
+        if: steps.tag.outputs.same == 'no'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BR="bump/${{ steps.tag.outputs.want }}-$(date -u +%Y%m%d%H%M)"
+          git checkout -b "$BR"
+          git config user.email 'ci@localhost'
+          git config user.name 'follow-upstream bot'
+          git add -A
+          git commit -m "跟版：上游 ${{ steps.tag.outputs.have }} → ${{ steps.tag.outputs.want }}"
+          git push -u origin "$BR"
+          gh pr create --fill --title "跟版到上游 ${{ steps.tag.outputs.want }}" \
+            --body "机器完成：同步快照、跑完注入点探针与凭据测试、构建 .app/.dmg 并算好 SHA-256。
+          产物在本次 Actions 的 artifact 里（30 天）。**没有自动发 release**——要不要让外人看到，
+          由人 merge 并按 tag。探针若有红项，这个 PR 本来就不该合。" \
+            --base "$GITHUB_REF_NAME" || echo "PR 创建失败（可能已存在同名分支），artifact 仍可用"

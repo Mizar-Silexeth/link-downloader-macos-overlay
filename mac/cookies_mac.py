@@ -23,16 +23,21 @@
 -----------------------------------------------------------------
 1. Keychain 取口令：`/usr/bin/security find-generic-password -s <service> -a <account> -w`。
    口令只从子进程 stdout 读，绝不进 argv、绝不写日志、绝不 print。
-2. `key = PBKDF2-HMAC-SHA1(口令, b'pepeesalt' 见下)`，实际参数：salt=b'peanuts'，
-   iterations=1003，dklen=16 → AES-128 密钥。
+2. `key = PBKDF2-HMAC(口令, salt, iterations, 16)`。文档上的 macOS 参数是 (b'peanuts', 1003, sha1)；
+   本机实测 Chrome 159.0.8154.110 与 Edge 的 v10 密文用的是 **b'saltysalt'**（1003 轮、sha1、16 字节），
+   所以 `KEY_CANDIDATES` 两组都试，用「样本能解开 + 填充合法 + 明文可读」当判据挑一组，实际用了哪组
+   写进 `get_last_stats()['key']`。一个候选都不通过 → 整体报「口令对不上 / 参数变了」，不硬解。
 3. 密文以 3 字节 ASCII `v10` 开头；去掉前缀后是 AES-128-CBC，IV = b' ' * 16，PKCS#7 填充。
-4. 明文 = 32 字节域名校验头 + cookie 值。新版 Chrome 的头是 cookie 域名（host_key / 去点 /
-   主域名等候选）的 SHA256；旧版没有这个头、明文直接就是值。两种情况都处理，解不出来时如实报
-   「格式不认识」，不返回垃圾。
-5. 前缀不是 `v10`（例如 `v20` / App-Bound Encryption）→ 该条跳过并记 unsupported，不猜格式。
+4. 明文 = 32 字节域名校验头 + cookie 值。头是 cookie 域名（host_key / 去点 / 主域名等候选）的
+   SHA256：对得上就精确裁 32 字节（`domain_check='verified'`）；对不上但头明显是二进制摘要、后面
+   可读时照裁（`'stripped'`）；整段可读时按旧版无头处理（`'none'`）。本机 Chrome 272 条、Edge
+   1210 条全部是 `verified`。都不像 → 报「格式不认识」，不返回垃圾。
+5. 前缀不是 `v10`（例如 `v20` / App-Bound Encryption）→ 该条跳过并按前缀计数报 unsupported。
 
-只读约束：数据库一律只读打开（先 `mode=ro`，被锁时退到 `mode=ro&immutable=1`，再退到复制一份到
-`tempfile.mkdtemp()` 里读副本）；对浏览器目录不写、不删、不改。
+只读约束：数据库一律只读打开，三级降级 —— `mode=ro` → 复制一份到 `tempfile.mkdtemp()` 读副本 →
+`mode=ro&immutable=1`。复制排在 immutable 前面：`immutable=1` 不读 WAL，可能少掉浏览器还没落盘的
+最新 cookie；浏览器在跑时本机实际走的是「复制」这一级（`get_last_stats()['opened']`）。临时副本读完
+立即删除，对浏览器目录不写、不删、不改。
 """
 from __future__ import annotations
 
@@ -43,33 +48,42 @@ import sqlite3
 import subprocess
 import tempfile
 import urllib.parse
-from typing import Iterable
 
 __all__ = [
     'get_last_error', 'get_last_stats', 'detect_browsers', 'detect_profiles', 'installed',
     'find_browser', 'available', 'get_keychain_password', 'derive_key', 'encrypt_v10',
-    'read_profile_cookies', 'read_cookies',
+    'select_key', 'read_profile_cookies', 'read_cookies',
 ]
 
 SECURITY_BIN = '/usr/bin/security'
-PBKDF2_SALT = b'peanuts'
-PBKDF2_ROUNDS = 1003
 KEY_LEN = 16
 IV = b' ' * 16
 PREFIX = b'v10'
 DOMAIN_CHECK_LEN = 32
 CHROME_EPOCH_DELTA = 11644473600          # 1601-01-01 → 1970-01-01 的秒差
 FORMAT_CHANGED = 'Cookie 加密格式不认识（版本变了，需要重新核对格式）'
+# PBKDF2 参数：文档上的 macOS Chrome 是 (b'peanuts', 1003, sha1, 16)。本机实测（Chrome 159.0.8154.110
+# 的 60 条 + Edge 的 60 条 v10 密文，用各自 Keychain 口令）：b'peanuts' 一组都解不出，b'saltysalt'
+# 60/60 通过 PKCS#7。所以按候选逐个试、拿「解得开且明文可读」当判据，实际用了哪组写进 stats。
+PBKDF2_SALT = b'peanuts'
+PBKDF2_ROUNDS = 1003
+KEY_CANDIDATES = (
+    (PBKDF2_SALT, PBKDF2_ROUNDS, 'sha1', KEY_LEN),
+    (b'saltysalt', PBKDF2_ROUNDS, 'sha1', KEY_LEN),
+)
 # 第一次访问 Keychain 会弹系统授权框，要等人点「允许」；超时可用环境变量覆盖
 KEYCHAIN_TIMEOUT = float(os.environ.get('LD_MAC_KEYCHAIN_TIMEOUT', '60'))
 _BUSY_MS = 0                              # 浏览器在跑：宁可马上失败，也别卡住上层
 _APP_SUPPORT = os.path.expanduser('~/Library/Application Support')
 
 # 名字, 候选用户数据目录（相对 ~/Library/Application Support，按顺序试）, Keychain service,
-# Keychain account, .app 名字, 可执行文件名
+# Keychain account, .app 名字, 可执行文件名。
+# Edge 的账号名本机实测是 "Microsoft Edge"（不是 "Edge"）；查不到时 get_keychain_password 会
+# 再按 service 单查一次。
 SPECS = (
     ('Chrome', ('Google/Chrome',), 'Chrome Safe Storage', 'Chrome', 'Google Chrome', 'Google Chrome'),
-    ('Edge', ('Microsoft Edge',), 'Microsoft Edge Safe Storage', 'Edge', 'Microsoft Edge', 'Microsoft Edge'),
+    ('Edge', ('Microsoft Edge',), 'Microsoft Edge Safe Storage', 'Microsoft Edge',
+     'Microsoft Edge', 'Microsoft Edge'),
     ('Brave', ('BraveSoftware/Brave-Browser',), 'Brave Safe Storage', 'Brave', 'Brave Browser', 'Brave Browser'),
     # Arc 的 profile 可能在 Arc/User Data 或直接在 Arc 下；Keychain 复用 Chrome 的那条口令
     ('Arc', ('Arc/User Data', 'Arc'), 'Chrome Safe Storage', 'Chrome', 'Arc', 'Arc'),
@@ -239,10 +253,15 @@ def _aes_new(key: bytes):
     return _Ctx()
 
 
-def derive_key(password: str | bytes) -> bytes:
-    """Keychain 口令 → AES-128 密钥：PBKDF2-HMAC-SHA1(口令, b'peanuts', 1003, 16)。"""
+def derive_key(password: str | bytes, salt: bytes = PBKDF2_SALT, iterations: int = PBKDF2_ROUNDS,
+               digest: str = 'sha1', key_len: int = KEY_LEN) -> bytes:
+    """Keychain 口令 → AES 密钥：PBKDF2-HMAC(口令, salt, iterations, key_len)。
+
+    默认参数是文档上的 macOS Chrome 组合 (b'peanuts', 1003, sha1, 16)；本机实测有版本用
+    b'saltysalt'（见 `KEY_CANDIDATES` 的注释），所以参数可传，实际用哪组由 `select_key` 判定。
+    """
     raw = password.encode('utf-8', 'surrogateescape') if isinstance(password, str) else bytes(password)
-    return hashlib.pbkdf2_hmac('sha1', raw, PBKDF2_SALT, PBKDF2_ROUNDS, KEY_LEN)
+    return hashlib.pbkdf2_hmac(digest, raw, salt, iterations, key_len)
 
 
 def _pkcs7_pad(data: bytes) -> bytes:
@@ -326,6 +345,38 @@ def _strip_domain_check(plain: bytes, host_key: str) -> tuple[bytes, str]:
     if len(plain) > DOMAIN_CHECK_LEN and _printable(tail):
         return tail, 'stripped'
     raise ValueError(f'{FORMAT_CHANGED}：明文既不匹配域名校验头，也不是可读文本')
+
+
+def select_key(blobs: list[bytes], password: str | bytes) -> tuple[bytes, dict] | None:
+    """从 `KEY_CANDIDATES` 里挑出能真正解开这批密文的密钥参数。
+
+    判据不是「猜一个」：候选密钥必须把抽到的样本全部解开、PKCS#7 填充合法、且明文裁掉头之后
+    是可读文本，才算通过（错的密钥大约 0.4% 概率蒙对一条，三条样本同时对几乎不可能）。
+    blobs 是 `usable_blob()` 通过后的 v10 密文（取前 3 条当样本）；一个候选都不通过返回 None，
+    上层据此报口令/格式问题，不会拿错钥硬解出垃圾。返回的第二个值是实际用的参数，进
+    `get_last_stats()['key']`。
+    """
+    samples = [bytes(b) for b in blobs if usable_blob(b)][:3]
+    if not samples:
+        return None
+    for salt, rounds, digest, klen in KEY_CANDIDATES:
+        key = derive_key(password, salt, rounds, digest, klen)
+        for blob in samples:
+            try:
+                _strip_domain_check(_decrypt_blob(blob, key), '')
+            except (ValueError, TypeError):
+                break
+        else:
+            shown = salt.decode('latin1', 'replace')
+            return key, {'salt': shown, 'iterations': rounds, 'digest': digest, 'key_len': klen,
+                         'probes': len(samples)}
+    return None
+
+
+def usable_blob(blob) -> bool:
+    """密文结构上可用：v10 前缀 + 去掉前缀后是非空、16 整数倍的密文。"""
+    raw = bytes(blob or b'')
+    return raw[:3] == PREFIX and len(raw) >= 3 + 16 and (len(raw) - 3) % 16 == 0
 
 
 # ---------------------------------------------------------------- 只读打开数据库
@@ -468,10 +519,10 @@ def read_profile_cookies(browser: str, profile: str = 'Default',
         _set_error(f'{browser} 不知道去 Keychain 取哪条口令（需要 keychain_service 或 keychain_password）')
         return []
     if keychain_password is not None:
-        key = derive_key(keychain_password)
+        password = keychain_password
     else:
         try:
-            key = derive_key(get_keychain_password(service, account))
+            password = get_keychain_password(service, account)
         except (RuntimeError, OSError) as e:
             _set_error(f'{browser} 取 Keychain 口令失败：{e}')
             return []
@@ -482,8 +533,9 @@ def read_profile_cookies(browser: str, profile: str = 'Default',
         return []
 
     cookies: list[dict] = []
-    stats = {'undecryptable': 0, 'unsupported': {}, 'domain_check_unverified': 0,
-             'opened': how, 'database': db_path}
+    stats = {'total': 0, 'returned': 0, 'undecryptable': 0, 'unsupported': {},
+             'domain_check': {'verified': 0, 'stripped': 0, 'none': 0},
+             'domain_check_unverified': 0, 'opened': how, 'database': db_path}
     first_bad = ''
     try:
         have = {str(r[1]).lower() for r in con.execute('pragma table_info(cookies)').fetchall()}
@@ -493,10 +545,31 @@ def read_profile_cookies(browser: str, profile: str = 'Default',
             return []
         enc_col = next((c for c in ('encrypted_value', 'value_encrypted') if c in have), None)
         want = [c for c in _COLUMNS if c in have]
-        cols = [f'"{c}"' for c in want] + ([f'"{enc_col}"'] if enc_col else [])
+        names = want + ([enc_col] if enc_col else [])
+        cols = [f'"{c}"' for c in names]
         sql = f'select {", ".join(cols)} from cookies order by creation_utc'
-        for row in con.execute(sql):
-            rec = dict(zip(want + ([enc_col] if enc_col else []), row))
+        records = [dict(zip(names, row)) for row in con.execute(sql)]
+        stats['total'] = len(records)
+        # 密钥参数由实际密文判定（本机 Chrome/Edge 实测用 b'saltysalt'，文档上写 b'peanuts'）；
+        # 判不出来就整体报错，不拿错的密钥硬解出垃圾
+        blobs = [r[enc_col] for r in records if enc_col and r.get(enc_col)]
+        usable = [b for b in blobs if usable_blob(b)]
+        if blobs and not usable:
+            _set_error(f'{browser} 的 Cookie 密文长度不合法（{len(blobs)} 条：数据坏了，或者格式已经不是 '
+                       f'v10/AES-128-CBC，需要重新核对格式）')
+            _set_stats(**stats)
+            return []
+        if usable:
+            picked = select_key(usable, password)
+            if picked is None:
+                _set_error(f'{browser} 的 Cookie 解不开：Keychain 口令与这份数据库对不上，'
+                           f'或加密参数已经变了（试过 ' + '、'.join(
+                               f'{s.decode("latin1")}/{i}/{h}/{k}' for s, i, h, k in KEY_CANDIDATES) + '）')
+                _set_stats(**stats)
+                return []
+            key, stats['key'] = picked
+        del password
+        for rec in records:
             host_key = str(rec.get('host_key') or '')
             enc = rec.get(enc_col) if enc_col else None
             how_head = 'none'
@@ -504,6 +577,7 @@ def read_profile_cookies(browser: str, profile: str = 'Default',
                 if enc:
                     plain = _decrypt_blob(bytes(enc), key)
                     value_bytes, how_head = _strip_domain_check(plain, host_key)
+                    stats['domain_check'][how_head] += 1
                     if how_head != 'verified':
                         stats['domain_check_unverified'] += 1
                     value = value_bytes.decode('utf-8', 'replace')
@@ -556,7 +630,8 @@ def read_profile_cookies(browser: str, profile: str = 'Default',
             notes.append(first_bad or f'有 {stats["undecryptable"]} 条 Cookie 解不开（已跳过）')
         if notes:
             _set_error('；'.join(notes))
-        _set_stats(total=len(cookies), returned=len(got), **stats)
+        stats['returned'] = len(got)
+        _set_stats(**stats)
         return got
     except sqlite3.Error as e:
         _set_error(f'{browser} 读 cookies 表出错：{type(e).__name__}: {e}')
