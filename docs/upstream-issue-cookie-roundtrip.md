@@ -1,4 +1,4 @@
-# Issue 草稿 · 待主人授权后提交（未发布）
+# Issue · 已于 2026-12-21 提交至上游 https://github.com/MoyerZhang-Claude/link-downloader/issues/70（主人多轮授权后由我代发）
 
 目标仓库：`MoyerZhang-Claude/link-downloader`
 查重结论：搜 `cookie / 登录 / 导出 / netscape` 命中 16 条 issue/PR，**无一涉及本缺陷**；仓库无
