@@ -69,7 +69,8 @@ PY
 **我尚未验证的部分（如实标出）**：我构造的两条是合成数据。我确实在 macOS 上用只读方式解出过
 本机 Chrome（272 条）与 Edge（1210 条）的真实 v10 Cookie，但**没有单独统计过这些真实 profile 里
 `name=""` 的记录有几条**。所以我能证明的是"格式有歧义 + 往返会坏"，不能声称"大量真实用户已受影响"。
-若你手上有真实导出样本，`grep -c '^\S*\t\(TRUE\|FALSE\)\t\S*\t\(TRUE\|FALSE\)\t[0-9]*\t\t'` 一下即可定量。
+若你手上有真实导出的 `cookies.txt`，统计名字列为空的行数即可定量（Netscape 7 列里名字是第 6 列，
+该列为空即两个制表符相邻）：`awk -F'\t' 'NF==7 && $6==""' cookies.txt | wc -l`。
 
 ## 五、建议修法（按风险分级，你可以只取第 1 条）
 
@@ -99,7 +100,7 @@ PY
 
 我们在做一个不改上游一字节的 macOS 适配层（`set_backend()` 正门 + runtime hook），这个缺陷在我们这儿
 会一样撞上，所以处理是：读浏览器 Cookie 时把 `name=""` 的记录**保留原样**，并在写盘前用一条断言检查
-往返一致性（`.venv/bin/python mac/tools/repro_cookie_roundtrip.py --assert-upstream` 会在你修好后转为通过）。
+往返一致性（`.venv/bin/python mac/tools/repro_cookie_roundtrip.py --strict` 在你修好这个缺陷后会由 exit 1 转为 exit 0，可作验收）。
 等上游定案，我们直接跟，不自建私有格式——那样以后用户换到官方版还得回迁。
 
 ---
