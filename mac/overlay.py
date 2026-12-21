@@ -310,6 +310,51 @@ def patch_gdrive_dpapi(module, backend) -> None:
     _applied['gdrive_dpapi'] = '已换成会明确报错的版本（原实现在 mac 上原样返回，会把密文当明文用）'
 
 
+# ---------------------------------------------------------------- 7. 网盘引擎接线
+def wire_pan_engine(pan_module, keystore) -> str:
+    """让 Mac 上那个 Go 网盘引擎能起来。
+
+    上游桌面版**不设 PAN_ENGINE_KEY**（Windows 靠引擎内部 DPAPI 自取），安卓才用 env 传
+    （`PanEngine.kt:164`）。macOS 两样都没有 → 引擎一启动就 fatal「未取得账号加密密钥」，
+    连免登录的 Mega/123 都开不了局。这里补桌面版缺的那环：
+      - 用钥匙串存一把稳定的 32 字节密钥，hex 成 64 位，设进 `PAN_ENGINE_KEY`（与安卓同格式）；
+      - 运行期把 `engine_path` 指到 mac 版二进制（不改 vendor 一个字节）。
+    """
+    import sys
+    try:
+        key = keystore.key()                          # 复用钥匙串后端，native 后端不进 argv
+        os.environ['PAN_ENGINE_KEY'] = key.hex()      # 64 位十六进制，Go 侧就是这个约定
+    except Exception as exc:                          # noqa: BLE001 密钥取不到也别让主程序崩
+        _applied['pan_engine'] = f'密钥未取得（{type(exc).__name__}），网盘分区将不可用'
+        return _applied['pan_engine']
+
+    orig = pan_module.engine_path
+
+    def engine_path():
+        p = os.environ.get('LDM_PAN_ENGINE')          # 显式指定优先（CI / 开发）
+        if p and os.path.isfile(p):
+            return p
+        base = getattr(sys, '_MEIPASS', None)
+        cand = []
+        if base:
+            # 冻结版：_MEIPASS 可能是 Contents/Resources 或 Contents/Frameworks（PyInstaller 会把
+            # 数据目录里的 Mach-O 提升到 Frameworks），两处 + MacOS 同级都找一遍，名字带/不带 .exe 都试。
+            for d in {base, os.path.dirname(base), os.path.join(base, '..', 'Frameworks'),
+                      os.path.dirname(sys.executable)}:
+                for n in ('pan-engine', 'pan-engine.exe'):
+                    cand.append(os.path.join(d, n))
+        cand += [os.path.join(getattr(pan_module, 'ROOT', '.'), 'pan', 'bin', 'pan-engine'),
+                 os.path.join(APP_SUPPORT, 'VideoDownloader', 'pan-engine')]
+        for c in cand:
+            if os.path.isfile(c) and os.access(c, os.X_OK):
+                return c
+        return orig()                                 # 兜底回上游原逻辑（通常给 .exe 路径）
+
+    pan_module.engine_path = engine_path
+    _applied['pan_engine'] = f'PAN_ENGINE_KEY 由钥匙串提供；engine_path→{engine_path()}'
+    return _applied['pan_engine']
+
+
 # ---------------------------------------------------------------- 装配
 def install(*, backend=None, verbose: bool = True):
     """按顺序把补丁打全。返回 (secure_store, 凭据后端)。必须在建 QApplication 之前调。"""
@@ -340,6 +385,13 @@ def install(*, backend=None, verbose: bool = True):
     patch_single_instance(single_instance)
     disable_self_update(app_update)
     patch_gdrive_dpapi(gdrive, backend)
+
+    try:
+        from app import pan                              # noqa: E402
+        os.environ.setdefault('LDM_PAN_ENGINE', os.path.join(PROJECT, '.tools', 'pan-engine'))
+        wire_pan_engine(pan, backend.keystore)
+    except Exception as exc:                             # noqa: BLE001 引擎缺失只影响网盘分区，不拖垮主程序
+        _applied['pan_engine'] = f'未接线（{type(exc).__name__}: {exc}）'
 
     if verbose:
         for k, v in _applied.items():
