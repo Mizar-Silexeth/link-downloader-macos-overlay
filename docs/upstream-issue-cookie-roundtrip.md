@@ -1,4 +1,8 @@
-# Issue · 已于 2026-12-21 提交至上游 https://github.com/MoyerZhang-Claude/link-downloader/issues/70（主人多轮授权后由我代发）
+# Issue + PR · 已提交上游：issue #70、修复 PR #72（实测通过后，主人授权下由我直接提交，非仅报不改）
+
+- issue：https://github.com/MoyerZhang-Claude/link-downloader/issues/70
+- PR：https://github.com/MoyerZhang-Claude/link-downloader/pull/72
+- 修复：app/secure_store.py 净 +1/-3（读写两侧一起改），往返实测 3 类用例全 OK，#70 复现脚本对补丁代码 = 0 不一致
 
 目标仓库：`MoyerZhang-Claude/link-downloader`
 查重结论：搜 `cookie / 登录 / 导出 / netscape` 命中 16 条 issue/PR，**无一涉及本缺陷**；仓库无
