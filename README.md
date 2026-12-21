@@ -48,7 +48,9 @@ $ python mac/tools/sync_upstream.py --check
 git clone <本仓库> && cd <本仓库>
 python3 -m venv .venv                 # 建议 3.12+；完整适配层（含下载/合并）本机在 3.14 实测通过，3.12 只跑过纯逻辑测试
 .venv/bin/python -m pip install -r requirements-macos.txt
-python mac/tools/sync_upstream.py --check      # 拉上游 tag + 探针，应全绿
+# 本仓库**不含上游代码**（vendor/ 已被 .gitignore 排除）。先拉一份上游 tag 快照：
+.venv/bin/python mac/tools/sync_upstream.py --to v2.9.2      # 拉取并逐字节核对上游 tag
+.venv/bin/python mac/tools/sync_upstream.py --check          # 跑注入点探针，应全绿
 QT_QPA_PLATFORM=offscreen python -m mac.overlay # 真正打开界面
 ```
 

@@ -1,5 +1,0 @@
-rev=v2.9.2
-source=https://github.com/MoyerZhang-Claude/link-downloader
-license=GPL-3.0
-fetched=2026-12-20T18:32:09.610757+00:00
-sha256=6213260f5ce906b3e0a2b7a1b797971c0bcfb40df325fa70e20f0f6992b8e670

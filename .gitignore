@@ -6,3 +6,5 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 test-downloads/
+# 上游代码不在本仓库内：由 mac/tools/sync_upstream.py 从上游 tag 原样拉取（本仓库刻意不重新分发上游源码）
+vendor/
