@@ -523,9 +523,10 @@ excludes = ['tkinter', 'unittest', 'pydoc_data',
             'PySide6.QtPositioning', 'PySide6.QtLocation', 'PySide6.QtRemoteObjects', 'PySide6.QtScxml',
             'PySide6.QtTextToSpeech']
 
-# 网盘引擎 pan-engine 需要 Go 编译，本机没有 Go，这一版按可选处理：
-# app/pan.py:188 见不到文件时走 _fail(...)，由 pan_ui.py:1674 的 notice 提示「找不到网盘解析组件：<路径>」，
-# 界面照常起来，不崩。
+# 网盘引擎 pan-engine 由 .tools/pan-engine 固化装入（install_pan_engine）：
+# 那是 2026-12-21 交叉编译（GOOS=darwin GOARCH=arm64，无 cgo）的产物。
+# 血泪账：当年只手动 cp 进旧包、没写进本脚本，2026-12-23 干净重建把引擎丢了，
+# 主人界面弹「网盘解析组件未运行」。本函数就是那条教训的固化；缺源文件时如实记 note、不假绿。
 
 # runtime hook 必须挂在 Analysis 上（PyInstaller 6 里 EXE() 没有这个参数，挂错地方会被**kwargs 静默
 # 吞掉，产出的包看着是绿的、适配层根本没进）。它在上游 main.py 之前跑 mac/runtime_hook.py。
@@ -718,6 +719,29 @@ def launch_probe(app: Path, seconds: int) -> tuple[bool, str]:
             return True, f'活到 {seconds}s，由本脚本 kill 自己起的 PID {proc.pid}'
     tail = log.read_text('utf-8', 'replace').strip().splitlines()
     return False, f'{detail}；日志尾部：{(tail[-1] if tail else "(空)")[:600]}'
+
+
+def install_pan_engine(app: Path, notes: list[str]) -> None:
+    """把 .tools/pan-engine 固化装进 Contents/Frameworks/ 并单独重签（随后 sign_app 的 --deep 统一罩住）。
+
+    mac/overlay.wire_pan_engine 的 engine_path 会同时找带/不带 .exe 的名字，装一个 `pan-engine` 即命中。
+    源文件不存在 = 网盘功能缺席，如实写进 BUILD-REPORT，绝不静默假绿（当年丢引擎正是静默的代价）。
+    """
+    src = ROOT / '.tools' / 'pan-engine'
+    dst = app / 'Contents' / 'Frameworks' / 'pan-engine'
+    if not src.is_file():
+        notes.append('网盘引擎：.tools/pan-engine 不存在，产物无网盘功能（视频功能不受影响）——需要时先交叉编译 Go 引擎')
+        print('[网盘引擎] SKIP：.tools/pan-engine 不存在')
+        return
+    shutil.copy2(str(src), str(dst))
+    os.chmod(dst, 0o755)
+    _rc, out = quiet([tool('file'), '-b', str(dst)])
+    if 'Mach-O' not in out or 'arm64' not in out:
+        raise BuildError(f'网盘引擎不是 arm64 Mach-O：{out[:200]}')
+    sh([tool('codesign'), '--force', '--sign', '-', '--timestamp=none', str(dst)])
+    rc, _probe = quiet([str(dst), '-h'])
+    notes.append(f'网盘引擎：装入 Frameworks/pan-engine（{human(dst.stat().st_size)}，file={out.strip()[:60]}；-h 探测退出码 {rc}）')
+    print(f'[网盘引擎] 装好并可执行：{rel(dst)}')
 
 
 def sign_app(app: Path, dist_dir: Path, assets_dir: Path, notes: list[str], seconds: int = 20) -> None:
@@ -1028,6 +1052,7 @@ def main() -> int:
     drop_side_onedir(dist_dir, notes)
     fixup_bundle(app, ffmpeg_stage, notes)
     sync_minos(app, notes)
+    install_pan_engine(app, notes)
     sign_app(app, dist_dir, assets_dir, notes)
     gate_frozen_selftest(app, notes)
 
