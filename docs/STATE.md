@@ -1,10 +1,12 @@
 # 项目状态 · link-downloader-mac（macos-overlay-port）
 
-最后更新：2026-12-21（本机 CST）
+最后更新：2026-12-23（本机；本轮为「源码手术」轮）
 
 ## 一句话
-不改上游一个字节，把 `MoyerZhang-Claude/link-downloader` v2.9.2 接成 macOS 上凭据进钥匙串、
-ffmpeg 认得出、字体不回落、单实例有效、自动更新被拦死的可用版本；并已机器验证上游 582 文件改动为 0。
+把 `MoyerZhang-Claude/link-downloader` v2.9.2 接成 macOS 上凭据进钥匙串、ffmpeg 认得出、字体不回落、
+单实例有效的可用版本。2026-12-23 起口径变更（主人裁定）：软件自更新器**从源码物理剔除**（不做运行时
+拦截）；网站登录与 YouTube Deno 运行时的 `os.name=='nt'` 闸门在**源码层补 darwin 分支**。
+改动面 = 改 8 删 2，全部在册可核对（`sync_upstream.py --check` 输出「都在册」）。
 
 ## 现场
 - 上游快照：`vendor/link-downloader/` = tag `v2.9.2`（tarball sha256 `6213260f…8e670`，见 `vendor/UPSTREAM.txt`）

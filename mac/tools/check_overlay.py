@@ -105,15 +105,29 @@ def main() -> int:
     key = backend.keystore.key()
     line('当前进程列表里查不到主密钥', key.hex() not in probe.stdout)
 
-    print('\n== 上游代码完整性（不许被改动）==')
+    print('\n== 软件自更新：源码剔除反证（永远跑，不依赖 pristine 参数）==')
+    import importlib.util
+    line('app.app_update 模块不存在', importlib.util.find_spec('app.app_update') is None)
+    line('app.update_ui 模块不存在', importlib.util.find_spec('app.update_ui') is None)
+    _g = open(os.path.join(VENDOR, 'app', 'gui.py'), encoding='utf-8').read()
+    line('gui.py 无 app_update / update_hint 挂点', 'app_update' not in _g and 'update_hint' not in _g)
+    _sigs = open(os.path.join(VENDOR, 'app', 'settings_dialog.py'), encoding='utf-8').read()
+    line('设置页无「软件里检查更新」残迹', 'check_app_update' not in _sigs and '_check_app(' not in _sigs)
+
+    print('\n== 上游代码完整性（改动面必须 ⊆ 已知 mac 补丁清单）==')
+    PATCHED = {'app/browser.py', 'app/runtime_update.py', 'app/config.py', 'app/gui.py', 'app/sidebar.py',
+               'app/settings_dialog.py', 'app/update_mixin.py', 'app/help_guide.py'}
+    REMOVED = {'app/app_update.py', 'app/update_ui.py'}
     pristine = sys.argv[1] if len(sys.argv) > 1 else None
     if pristine and os.path.isdir(pristine):
         a, b = tree_hash(pristine), tree_hash(VENDOR)
         only_a = sorted(set(a) - set(b)); only_b = sorted(set(b) - set(a))
         diff = sorted(k for k in set(a) & set(b) if a[k] != b[k])
-        line('文件集合一致', not only_a and not only_b, f'缺 {len(only_a)} 多 {len(only_b)}')
-        line('内容与上游逐字节一致', not diff, diff[:6])
-        print(f'  信息：比对 {len(b)} 个文件，改动面 = {len(diff)} 个')
+        bad = [k for k in diff if k not in PATCHED] + [k for k in only_a if k not in REMOVED] + only_b
+        line('改动面 ⊆ 已知补丁清单（无越界文件）', not bad, bad[:6])
+        line('登录按钮 mac 闸门已放开', "return (os.name == 'nt' or sys.platform == 'darwin')" in
+             open(os.path.join(VENDOR, 'app', 'browser.py'), encoding='utf-8').read())
+        print(f'  信息：比对 {len(b)} 个文件，改动 {len(diff)}（在册 {len(diff) - len([k for k in diff if k not in PATCHED])}）删 {len(only_a)}（在册 {len([k for k in only_a if k in REMOVED])}）')
     else:
         print('  SKIP  未提供 pristine 上游目录，跳过完整性比对')
 

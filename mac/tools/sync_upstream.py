@@ -31,6 +31,26 @@ VENDOR = os.path.join(PROJECT, 'vendor', 'link-downloader')
 STAMP = os.path.join(PROJECT, 'vendor', 'UPSTREAM.txt')
 NETP = os.environ.get('LDM_NETP') or shutil.which('netp') or ''   # 可选代理包装器，不写死本机个人路径
 UPSTREAM = 'MoyerZhang-Claude/link-downloader'
+# 2026-12-23 主人裁定：更新器与 mac 功能不走运行时拦截，直接改源码。完整性 = tag + 下面这个补丁面。
+MAC_PATCHED = {'app/browser.py', 'app/runtime_update.py', 'app/config.py', 'app/gui.py',
+               'app/sidebar.py', 'app/settings_dialog.py', 'app/update_mixin.py', 'app/help_guide.py'}
+MAC_REMOVED = {'app/app_update.py', 'app/update_ui.py'}
+# 2026-12-23 主人裁定：更新器与 mac 功能不走运行时拦截，直接改源码。完整性 = tag + 下面这个补丁面。
+MAC_PATCHED = {'app/browser.py', 'app/runtime_update.py', 'app/config.py', 'app/gui.py',
+               'app/sidebar.py', 'app/settings_dialog.py', 'app/update_mixin.py', 'app/help_guide.py'}
+MAC_REMOVED = {'app/app_update.py', 'app/update_ui.py'}
+# 2026-12-23 主人裁定：更新器与 mac 功能不走运行时拦截，直接改源码。完整性 = tag + 下面这个补丁面。
+MAC_PATCHED = {'app/browser.py', 'app/runtime_update.py', 'app/config.py', 'app/gui.py',
+               'app/sidebar.py', 'app/settings_dialog.py', 'app/update_mixin.py', 'app/help_guide.py'}
+MAC_REMOVED = {'app/app_update.py', 'app/update_ui.py'}
+# 2026-12-23 主人裁定：更新器与 mac 功能不走运行时拦截，直接改源码。完整性 = tag + 下面这个补丁面。
+MAC_PATCHED = {'app/browser.py', 'app/runtime_update.py', 'app/config.py', 'app/gui.py',
+               'app/sidebar.py', 'app/settings_dialog.py', 'app/update_mixin.py', 'app/help_guide.py'}
+MAC_REMOVED = {'app/app_update.py', 'app/update_ui.py'}
+# 2026-12-23 主人裁定：更新器与 mac 功能不走运行时拦截，直接改源码。完整性 = tag + 下面这个补丁面。
+MAC_PATCHED = {'app/browser.py', 'app/runtime_update.py', 'app/config.py', 'app/gui.py',
+               'app/sidebar.py', 'app/settings_dialog.py', 'app/update_mixin.py', 'app/help_guide.py'}
+MAC_REMOVED = {'app/app_update.py', 'app/update_ui.py'}
 SKIP_DIRS = {'.git', '__pycache__', '.venv', 'node_modules'}
 
 
@@ -93,8 +113,9 @@ def probes() -> list[tuple[str, bool, str]]:
 
     si = read('app/single_instance.py')
     out.append(('SingleInstance.__init__ 可包', 'class SingleInstance' in si and 'def __init__' in si, 'flock 注入点'))
-    au = read('app/app_update.py')
-    out.append(('app_update.check 存在', 'def check(' in au, '自动更新拦截点'))
+    gone = (not os.path.isfile(os.path.join(VENDOR, 'app', 'app_update.py'))
+            and not os.path.isfile(os.path.join(VENDOR, 'app', 'update_ui.py')))
+    out.append(('软件自更新已从源码剔除', gone, 'app_update.py / update_ui.py 必须不存在'))
     gd = read('app/gdrive.py')
     bind = re.search(r'from \.secure_store import dpapi as (\w+)', gd)
     out.append(('gdrive 里 dpapi 的绑定名', bool(bind), bind.group(1) if bind else '上游改了写法，需同步改 patch_gdrive_dpapi'))
@@ -152,9 +173,10 @@ def check_pristine() -> tuple[bool, str]:
         diff = sorted(k for k in set(a) & set(b) if a[k] != b[k])
         extra = sorted(set(b) - set(a))
         missing = sorted(set(a) - set(b))
-        good = not diff and not extra and not missing
-        return good, (f'与 {tag} 完全一致（{len(b)} 文件）' if good else
-                      f'改动 {len(diff)} / 多出 {len(extra)} / 缺失 {len(missing)}：{(diff or extra or missing)[:5]}')
+        bad = [k for k in diff if k not in MAC_PATCHED] + [k for k in missing if k not in MAC_REMOVED] + extra
+        good = not bad
+        return good, (f'与 {tag} + 已知 mac 补丁面一致（改 {len(diff)} 删 {len(missing)}，都在册；{len(b)} 文件）' if good else
+                      f'超出已知补丁面 {len(bad)}：{bad[:8]}')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

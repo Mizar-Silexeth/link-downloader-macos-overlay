@@ -16,3 +16,9 @@
 | 2026-12-21 03:4x | agent@bogon | DECISION | 基线锁定为上游官方仓库 v2.9.2（B站视频作者本人的高星项目），不再参考任何第三方 mac 改版 |
 | 2026-12-21 03:3x | agent@bogon | NOTE | 真机实测：B站两条真下载通过（1920×1080 h264+aac 实测校验），YouTube 因出口节点被风控未验成，X/抖音因我编造链接无效；测试文件 193MB+47MB 已两次送进访达废纸篓 |
 | 2026-12-21 03:3x | agent@bogon | DECISION | 未发布：主人条件是「实测后发布」，当前验证面 2/5，不足以对外交付。补差需 ①可过 YouTube 的代理节点 ②真实抖音/X/小红书链接 ③是否测大会员档的决定 |
+| 2026-12-23 07:0x | mac@bogon | DECISION | 主人裁定（原话「没让你拦截，剔除源码懂吗」「灰色的按钮想办法修好」）：①软件自更新器从运行时 monkeypatch 改为**源码物理剔除**（删 app_update.py/update_ui.py+全部挂点）；②登录灰按钮在源码层接通 mac（browser.py darwin 分支）；③顺带 Deno JS 运行时 mac 化。旧「上游零改动」原则由本裁定取代，完整性口径改为 tag+补丁面白名单（改8删2） |
+| 2026-12-23 07:5x | mac@bogon | EDIT | vendor 源码手术落地：browser.py（_installed_mac/posix 进程管理/start_new_session）、runtime_update.py（apple-darwin 资产+去 .exe+chmod）、update_mixin/gui/sidebar/settings_dialog/config/help_guide 更新面摘除；幂等脚本 mac/tools/apply_20261223_source_patches.py（锚点唯一校验） |
+| 2026-12-23 07:5x | mac@bogon | ADDFILE | mac/tests/test_source_strip.py：20 条回归钉死剔除与 mac 闸门（含本机动态项），全绿；六套旧测试全绿；sync_upstream --check「改8删2都在册」 |
+| 2026-12-23 07:5x | mac@bogon | NOTE | 实测链：headless Edge CDP 握手 Edg/159 + Cookie 列表往返 + 进程收尾无残留（10/10）；deno-aarch64-apple-darwin.zip 在 GitHub 实存（HTTP 206 真取 1KB）；冻结自检 browser=Edge ok；verify_app.sh 0 失败；装机 PYZ 拆包核无 app_update/update_ui；deno 首次解析 YouTube 时才下载 |
+| 2026-12-23 07:5x | mac@bogon | WARN | 本轮自伤两次：apply 脚本在锚未命中时走 s.replace('') 把 overlay.py 逐字符插成 12MB——教训**任何字符串替换前必须 assert 非空锚**。回退靠 git checkout + 守卫重做，成品无损。已把该段改为纯查验式 |
+| 2026-12-23 08:0x | mac@bogon | MOVE | 装机旧包 mv 至 .backups/installed-pre-strip-20261223/（同卷 rename，非删除，回退点在位）；新版 cp 入 /Applications（codesign --verify 过、清隔离标记） |

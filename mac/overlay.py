@@ -277,21 +277,16 @@ def patch_single_instance(module) -> None:
     module.SingleInstance.__init__ = new_init
 
 
-# ---------------------------------------------------------------- 6. 自我更新
-def disable_self_update(module, reason: str = 'macOS 移植版不自动更新：上游只发布 Windows 安装包，'
-                                              '自动更新会把 .exe 灌进来') -> None:
-    """上游有内置更新器（拉 release → 跑 setup.exe）。在 mac 上这不是「不支持」而是「会做错事」。
-    最安全的接法是让 check() 直接报告无更新，保留手动 `git pull vendor` 的升级路径。"""
-    def check(*args, **kwargs):
-        log(f'已拦下一次自动更新检查：{reason}')
-        return None
-
-    module.check = check
-    for fn in ('download_package', 'download_installer'):
-        def blocked(*args, _fn=fn, **kwargs):
-            raise RuntimeError(f'{_fn} 在 macOS 移植版里被禁用：{reason}')
-        setattr(module, fn, blocked)
-    _applied['self_update'] = '已拦死，升级请走 sync-upstream 脚本'
+# ---------------------------------------------------------------- 6. 软件自更新（已从源码剔除，这里只做存在性反证）
+def verify_no_self_update() -> None:
+    """上游软件自更新器已按主人裁定从 vendor 源码物理剔除（2026-12-23）。
+    本函数不再拦截任何东西——只做反证：两个更新模块还能被找到，就是剔除失败，当场炸红。"""
+    import importlib.util
+    for mod in ('app.app_update', 'app.update_ui'):
+        if importlib.util.find_spec(mod) is not None:
+            _applied['self_update'] = f'剔除失效：{mod} 仍然存在'
+            raise RuntimeError(_applied['self_update'])
+    _applied['self_update'] = '源码层已剔除（find_spec 双反证：app_update / update_ui 均不存在）'
 
 
 # ---------------------------------------------------------------- 7. 谷歌云盘旧令牌
@@ -381,9 +376,9 @@ def install(*, backend=None, verbose: bool = True):
     install_backend(secure_store, backend)
     _applied['credentials'] = 'AES-256-GCM + 路径 AAD，密钥后端=' + str(backend.selftest())
 
-    from app import single_instance, app_update, gdrive  # noqa: E402
+    from app import single_instance, gdrive  # noqa: E402
     patch_single_instance(single_instance)
-    disable_self_update(app_update)
+    verify_no_self_update()
     patch_gdrive_dpapi(gdrive, backend)
 
     try:
